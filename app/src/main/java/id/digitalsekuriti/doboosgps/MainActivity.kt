@@ -31,8 +31,8 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: Int) {
     GPS("Fake GPS", R.drawable.ic_gps),
-    DOC("Dokumen", R.drawable.ic_doc),
-    CODE("Scan Kode", R.drawable.ic_code),
+    DOC("Documents", R.drawable.ic_doc),
+    CODE("Scan Code", R.drawable.ic_code),
 }
 
 @Composable
@@ -55,7 +55,7 @@ private fun App() {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 Tab.GPS -> ComingSoon("Fake GPS")
-                Tab.DOC -> ComingSoon("Scan Dokumen")
+                Tab.DOC -> ComingSoon("Document Scanner")
                 Tab.CODE -> CodeScanScreen()
             }
         }
@@ -70,6 +70,6 @@ private fun ComingSoon(name: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(name, style = MaterialTheme.typography.headlineSmall)
-        Text("Belum tersedia di versi ini.")
+        Text("Not available in this version yet.")
     }
 }

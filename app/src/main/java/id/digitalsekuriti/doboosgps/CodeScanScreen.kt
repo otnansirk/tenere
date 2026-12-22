@@ -1,17 +1,12 @@
 package id.digitalsekuriti.doboosgps
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.format.DateUtils
 import android.util.Size
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,9 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,6 +42,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun CodeScanScreen() {
@@ -109,8 +104,8 @@ private fun CameraPermission(content: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Izin kamera diperlukan untuk membaca QR dan barcode.")
-        Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Izinkan kamera") }
+        Text("Camera access is needed to scan QR codes and barcodes.")
+        Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
         if (denied) {
             TextButton(onClick = {
                 context.startActivity(
@@ -119,7 +114,7 @@ private fun CameraPermission(content: @Composable () -> Unit) {
                         Uri.fromParts("package", context.packageName, null),
                     ),
                 )
-            }) { Text("Buka pengaturan aplikasi") }
+            }) { Text("Open app settings") }
         }
     }
 }
@@ -197,7 +192,7 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
                 shape = MaterialTheme.shapes.small,
                 color = Color.Black.copy(alpha = 0.6f),
                 contentColor = Color.White,
-            ) { Text("Arahkan kamera ke QR atau barcode", Modifier.padding(12.dp, 8.dp)) }
+            ) { Text("Point the camera at a QR code or barcode", Modifier.padding(12.dp, 8.dp)) }
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(16.dp),
@@ -207,8 +202,8 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
             FilledTonalButton(onClick = {
                 torch = !torch
                 controller.enableTorch(torch)
-            }) { Text(if (torch) "Matikan senter" else "Senter") }
-            FilledTonalButton(onClick = onHistory) { Text("Riwayat") }
+            }) { Text(if (torch) "Light off" else "Light on") }
+            FilledTonalButton(onClick = onHistory) { Text("History") }
             FilledTonalIconButton(onClick = {
                 muted = !muted
                 sound.muted = muted
@@ -216,58 +211,8 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
             }) {
                 Icon(
                     painterResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on),
-                    contentDescription = if (muted) "Nyalakan suara" else "Matikan suara",
+                    contentDescription = if (muted) "Turn sound on" else "Turn sound off",
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ResultSheet(items: List<ScanItem>, onDismiss: () -> Unit) {
-    val several = items.size > 1
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // Kotak bernomor di kamera tetap terlihat jelas saat daftar terbuka.
-        scrimColor = if (several) Color.Transparent else BottomSheetDefaults.ScrimColor,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (several) Text("${items.size} kode ditemukan", style = MaterialTheme.typography.titleMedium)
-            items.forEachIndexed { i, item ->
-                if (i > 0) HorizontalDivider()
-                ResultItem(item, number = if (several) i + 1 else null)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultItem(item: ScanItem, number: Int?) {
-    val context = LocalContext.current
-    val link = remember(item) { webLinkOrNull(item.value) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            if (number != null) "$number. ${item.format}" else item.format,
-            style = MaterialTheme.typography.labelLarge,
-        )
-        SelectionContainer(
-            Modifier.heightIn(max = if (number != null) 120.dp else 240.dp).verticalScroll(rememberScrollState()),
-        ) {
-            Text(item.value, style = MaterialTheme.typography.bodyLarge)
-        }
-        if (link != null) {
-            Text("Link ini menuju: ${link.host}", color = MaterialTheme.colorScheme.primary)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { copy(context, item.value) }) { Text("Salin") }
-            OutlinedButton(onClick = { share(context, item.value) }) { Text("Bagikan") }
-            if (link != null) {
-                OutlinedButton(onClick = { open(context, link.url) }) { Text("Buka") }
             }
         }
     }
@@ -280,23 +225,24 @@ private fun HistoryList(
     onClear: () -> Unit,
     onPick: (ScanItem) -> Unit,
 ) {
+    val timeFormat = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ENGLISH) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton(onClick = onBack) { Text("Kembali ke kamera") }
-            TextButton(onClick = { confirm = true }, enabled = items.isNotEmpty()) { Text("Hapus semua") }
+            TextButton(onClick = onBack) { Text("Back to camera") }
+            TextButton(onClick = { confirm = true }, enabled = items.isNotEmpty()) { Text("Clear all") }
         }
-        if (items.isEmpty()) Text("Belum ada riwayat.", Modifier.padding(24.dp))
+        if (items.isEmpty()) Text("No scans yet.", Modifier.padding(24.dp))
         LazyColumn {
             items(items) { item ->
                 ListItem(
                     modifier = Modifier.clickable { onPick(item) },
-                    headlineContent = { Text(item.value, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(summary(item.value), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {
-                        Text("${item.format} · ${DateUtils.getRelativeTimeSpanString(item.time)}")
+                        Text("${item.format} · ${timeFormat.format(Date(item.time))}")
                     },
                 )
                 HorizontalDivider()
@@ -306,27 +252,11 @@ private fun HistoryList(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Hapus semua riwayat?") },
-            confirmButton = { TextButton(onClick = { confirm = false; onClear() }) { Text("Hapus") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Batal") } },
+            title = { Text("Clear all history?") },
+            confirmButton = { TextButton(onClick = { confirm = false; onClear() }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
-}
-
-private fun copy(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Hasil scan", text))
-    Toast.makeText(context, "Disalin", Toast.LENGTH_SHORT).show()
-}
-
-private fun share(context: Context, text: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, null))
-}
-
-private fun open(context: Context, url: String) {
-    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
-    runCatching { context.startActivity(view) }
-        .onFailure { Toast.makeText(context, "Tidak ada browser untuk membuka link", Toast.LENGTH_SHORT).show() }
 }
 
 private fun formatName(format: Int): String = when (format) {
@@ -343,5 +273,5 @@ private fun formatName(format: Int): String = when (format) {
     Barcode.FORMAT_DATA_MATRIX -> "Data Matrix"
     Barcode.FORMAT_PDF417 -> "PDF417"
     Barcode.FORMAT_AZTEC -> "Aztec"
-    else -> "Kode"
+    else -> "Code"
 }
