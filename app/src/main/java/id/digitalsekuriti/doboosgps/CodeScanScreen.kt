@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -131,6 +132,9 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
     val scanCallback by rememberUpdatedState(onScan)
     var torch by remember { mutableStateOf(false) }
     val controller = remember { LifecycleCameraController(context) }
+    val sound = remember { ScanSound(context) }
+    var muted by remember { mutableStateOf(sound.muted) }
+    DisposableEffect(sound) { onDispose { sound.release() } }
     var tracks by remember { mutableStateOf(emptyList<BoxTrack>()) }
     var numbers by remember { mutableStateOf(emptyMap<String, Int>()) }
 
@@ -161,6 +165,7 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
                 // Saat hasil terbuka, nomor dibekukan supaya tetap cocok dengan daftarnya.
                 if (found.isNotEmpty()) {
                     numbers = numbersFor(found.map { it.id })
+                    sound.beep()
                     val time = System.currentTimeMillis()
                     scanCallback(found.map { ScanItem(it.value, it.format, time) })
                 } else if (!isPaused) {
@@ -196,13 +201,24 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             FilledTonalButton(onClick = {
                 torch = !torch
                 controller.enableTorch(torch)
             }) { Text(if (torch) "Matikan senter" else "Senter") }
             FilledTonalButton(onClick = onHistory) { Text("Riwayat") }
+            FilledTonalIconButton(onClick = {
+                muted = !muted
+                sound.muted = muted
+                sound.beep() // contoh bunyi saat dinyalakan; diam saat mute
+            }) {
+                Icon(
+                    painterResource(if (muted) R.drawable.ic_sound_off else R.drawable.ic_sound_on),
+                    contentDescription = if (muted) "Nyalakan suara" else "Matikan suara",
+                )
+            }
         }
     }
 }
