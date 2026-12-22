@@ -57,7 +57,7 @@ fun CircleButton(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), description, Modifier.size(size * 0.5f), tint.copy(alpha = if (enabled) 1f else 0.35f))
+        Icon(painterResource(icon), description, Modifier.size(size * 0.5f), if (enabled) tint else tint.copy(alpha = tint.alpha * 0.35f))
     }
 }
 

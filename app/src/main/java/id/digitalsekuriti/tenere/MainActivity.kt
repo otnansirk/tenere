@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
@@ -57,22 +55,10 @@ private fun App() {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
-                Tab.GPS -> ComingSoon("Fake GPS")
+                Tab.GPS -> GpsScreen()
                 Tab.DOC -> DocumentScreen()
                 Tab.CODE -> CodeScanScreen()
             }
         }
-    }
-}
-
-@Composable
-private fun ComingSoon(name: String) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(name, style = MaterialTheme.typography.headlineSmall)
-        Text("Not available in this version yet.")
     }
 }

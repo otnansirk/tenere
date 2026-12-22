@@ -43,5 +43,8 @@ dependencies {
     // UI scanner disediakan Google Play Services, jadi APK tetap kecil.
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
+    // Peta tanpa API key; gambar peta dari OpenFreeMap (data OpenStreetMap).
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
+
     testImplementation("junit:junit:4.13.2")
 }
