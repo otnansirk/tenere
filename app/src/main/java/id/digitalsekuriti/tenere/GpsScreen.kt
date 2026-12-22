@@ -69,6 +69,14 @@ fun GpsScreen() {
     var allowed by remember { mutableStateOf(MockLocationService.isAllowed(context)) }
     var locationOn by remember { mutableStateOf(isLocationOn(context)) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
+    val favoriteStore = remember { FavoriteStore(context) }
+    var favorites by remember { mutableStateOf(favoriteStore.load()) }
+    var showFavorites by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf<GeoPoint?>(null) }
+    fun updateFavorites(items: List<Favorite>) {
+        favorites = items
+        favoriteStore.save(items)
+    }
 
     // Pengaturan bisa berubah saat pengguna kembali dari Developer Options.
     LifecycleResumeEffect(Unit) {
@@ -140,6 +148,14 @@ fun GpsScreen() {
             SearchBar(Modifier.align(Alignment.TopCenter).padding(16.dp)) { point ->
                 goTo(point, 15.0)
             }
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 78.dp)) {
+                CircleButton(
+                    R.drawable.ic_bookmarks, "Favorites", { showFavorites = true },
+                    size = 50.dp,
+                    container = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
             Box(Modifier.align(Alignment.BottomEnd).padding(16.dp), contentAlignment = Alignment.Center) {
                 CircleButton(
                     R.drawable.ic_locate, "Go to current location", ::locate,
@@ -168,11 +184,19 @@ fun GpsScreen() {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        active?.let { "Active at $it" } ?: "Selected: $center",
+                        active?.let { "Active at ${favorites.at(it)?.name ?: it}" }
+                            ?: "Selected: ${favorites.at(center)?.name ?: center}",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                val saved = favorites.at(center) != null
+                CircleButton(
+                    if (saved) R.drawable.ic_star_filled else R.drawable.ic_star,
+                    if (saved) "Saved, open favorites" else "Save to favorites",
+                    onClick = { if (saved) showFavorites = true else saving = center },
+                    tint = if (saved) Color(0xFFFFCC00) else MaterialTheme.colorScheme.onSurface,
+                )
             }
             if (!locationOn) {
                 Text(
@@ -200,6 +224,23 @@ fun GpsScreen() {
         }
     }
     if (showSetup) SetupSheet(onDismiss = { showSetup = false })
+    saving?.let { point ->
+        NameDialog("Save this location", "", onDismiss = { saving = null }) { name ->
+            updateFavorites(favorites.added(name, point, System.currentTimeMillis()))
+            saving = null
+        }
+    }
+    if (showFavorites) {
+        FavoritesSheet(
+            favorites,
+            onDismiss = { showFavorites = false },
+            onPick = {
+                showFavorites = false
+                goTo(it.point, 16.0)
+            },
+            onChange = ::updateFavorites,
+        )
+    }
 }
 
 @Composable
