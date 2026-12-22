@@ -1,4 +1,4 @@
-package id.digitalsekuriti.doboosgps
+package id.digitalsekuriti.tenere
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring

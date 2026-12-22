@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "id.digitalsekuriti.doboosgps"
+    namespace = "id.digitalsekuriti.tenere"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "id.digitalsekuriti.doboosgps"
+        applicationId = "id.digitalsekuriti.tenere"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -39,6 +39,9 @@ dependencies {
     implementation("androidx.camera:camera-mlkit-vision:1.4.1")
     // Model disertakan di APK, jadi scan bisa offline tanpa Google Play Services.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // UI scanner disediakan Google Play Services, jadi APK tetap kecil.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
     testImplementation("junit:junit:4.13.2")
 }

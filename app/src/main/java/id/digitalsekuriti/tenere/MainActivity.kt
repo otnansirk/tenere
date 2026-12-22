@@ -1,11 +1,10 @@
-package id.digitalsekuriti.doboosgps
+package id.digitalsekuriti.tenere
 
 import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -22,9 +22,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC // tombol volume mengatur bunyi scan
         setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF4CD9DE))
-            else lightColorScheme(primary = Color(0xFF00696D))
-            MaterialTheme(colorScheme = colors) { App() }
+            TenereTheme { App() }
         }
     }
 }
@@ -40,13 +38,18 @@ private fun App() {
     var tab by rememberSaveable { mutableStateOf(Tab.CODE) }
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 Tab.entries.forEach {
                     NavigationBarItem(
                         selected = tab == it,
                         onClick = { tab = it },
                         icon = { Icon(painterResource(it.icon), contentDescription = null) },
-                        label = { Text(it.label) },
+                        label = { Text(it.label, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = Color.Transparent,
+                        ),
                     )
                 }
             }
@@ -55,7 +58,7 @@ private fun App() {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {
                 Tab.GPS -> ComingSoon("Fake GPS")
-                Tab.DOC -> ComingSoon("Document Scanner")
+                Tab.DOC -> DocumentScreen()
                 Tab.CODE -> CodeScanScreen()
             }
         }

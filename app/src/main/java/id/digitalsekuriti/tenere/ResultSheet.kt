@@ -1,4 +1,4 @@
-package id.digitalsekuriti.doboosgps
+package id.digitalsekuriti.tenere
 
 import android.app.Activity
 import android.content.ClipData
@@ -28,8 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +46,11 @@ fun ResultSheet(items: List<ScanItem>, onDismiss: () -> Unit) {
                 .padding(horizontal = 24.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (several) Text("${items.size} codes found", style = MaterialTheme.typography.titleMedium)
+            SheetHeader(
+                if (several) "${items.size} codes found" else kindOf(parseContent(items[0].value)) ?: "Scan result",
+                if (several) null else items[0].format,
+                onDismiss,
+            )
             items.forEachIndexed { i, item ->
                 if (i > 0) HorizontalDivider()
                 ResultItem(item, number = if (several) i + 1 else null)
@@ -54,26 +59,28 @@ fun ResultSheet(items: List<ScanItem>, onDismiss: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun kindOf(content: CodeContent): String? = when (content) {
+    is Wifi -> "Wi-Fi"
+    is Contact -> "Contact"
+    is Payment -> if (content.isQris) "QRIS payment" else "Payment"
+    is PlainText -> null
+}
+
 @Composable
 private fun ResultItem(item: ScanItem, number: Int?) {
     val context = LocalContext.current
     val content = remember(item) { parseContent(item.value) }
     val link = remember(item) { webLinkOrNull(item.value) }
     var showRaw by remember(item) { mutableStateOf(false) }
-    val kind = when (content) {
-        is Wifi -> "Wi-Fi"
-        is Contact -> "Contact"
-        is Payment -> if (content.isQris) "QRIS payment" else "Payment"
-        is PlainText -> null
-    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            listOfNotNull(number?.let { "$it." }, kind, if (kind != null) "· ${item.format}" else item.format)
-                .joinToString(" "),
-            style = MaterialTheme.typography.labelLarge,
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (number != null) {
+            Text(
+                "$number. " + listOfNotNull(kindOf(content), item.format).joinToString(" · "),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
         when (content) {
             is PlainText -> SelectionContainer(
                 Modifier.heightIn(max = if (number != null) 120.dp else 240.dp).verticalScroll(rememberScrollState()),
@@ -110,17 +117,17 @@ private fun ResultItem(item: ScanItem, number: Int?) {
         if (link != null) Text("This link goes to: ${link.host}", color = MaterialTheme.colorScheme.primary)
         if (showRaw) Detail("Raw content", item.value, sensitive = content is Wifi)
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when (content) {
                 is Wifi -> ConnectButton(content)
-                is Contact -> Button(onClick = { saveContact(context, content) }) { Text("Save contact") }
-                is PlainText -> Button(onClick = { copy(context, item.value) }) { Text("Copy") }
+                is Contact -> ActionIcon(R.drawable.ic_contact, "Save contact", primary = true) { saveContact(context, content) }
+                is PlainText -> ActionIcon(R.drawable.ic_copy, "Copy", primary = link == null) { copy(context, item.value) }
                 is Payment -> {}
             }
-            OutlinedButton(onClick = { share(context, item.value) }) { Text("Share") }
-            if (link != null) OutlinedButton(onClick = { open(context, link.url) }) { Text("Open") }
+            if (link != null) ActionIcon(R.drawable.ic_open, "Open", primary = true) { open(context, link.url) }
+            ActionIcon(R.drawable.ic_share, "Share") { share(context, item.value) }
             if (content !is PlainText) {
-                TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Hide raw" else "Show raw") }
+                ActionIcon(R.drawable.ic_raw, if (showRaw) "Hide raw" else "Show raw") { showRaw = !showRaw }
             }
         }
     }
@@ -137,9 +144,10 @@ private fun Detail(label: String, value: String, copyable: Boolean = true, sensi
             SelectionContainer { Text(value, style = MaterialTheme.typography.bodyLarge) }
         }
         if (copyable) {
-            IconButton(onClick = { copy(context, value, sensitive) }) {
-                Icon(painterResource(R.drawable.ic_copy), contentDescription = "Copy ${label.lowercase()}")
-            }
+            CircleButton(
+                R.drawable.ic_copy, "Copy ${label.lowercase()}", { copy(context, value, sensitive) },
+                size = 34.dp, tint = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -158,12 +166,12 @@ private fun ConnectButton(wifi: Wifi) {
             toast(context, message)
         }
     }
-    Button(onClick = {
+    ActionIcon(R.drawable.ic_wifi, "Connect", primary = true) {
         val opened = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && runCatching {
             launcher.launch(addNetworkIntent(wifi))
         }.isSuccess
         if (!opened) openWifiSettings(context, wifi)
-    }) { Text("Connect") }
+    }
 }
 
 /** Dialog sistem untuk menyimpan jaringan. Melempar exception kalau jenis keamanannya tidak didukung. */

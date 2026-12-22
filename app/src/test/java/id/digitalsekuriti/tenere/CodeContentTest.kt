@@ -1,4 +1,4 @@
-package id.digitalsekuriti.doboosgps
+package id.digitalsekuriti.tenere
 
 import org.junit.Assert.*
 import org.junit.Test

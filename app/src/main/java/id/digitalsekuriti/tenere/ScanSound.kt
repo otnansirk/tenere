@@ -1,4 +1,4 @@
-package id.digitalsekuriti.doboosgps
+package id.digitalsekuriti.tenere
 
 import android.content.Context
 import android.media.AudioManager
