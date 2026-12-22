@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -15,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -22,6 +24,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 
 /** Titik terakhir yang dipilih, supaya peta dan service bisa melanjutkan. */
 class PointStore(context: Context) {
@@ -40,9 +44,16 @@ class MockLocationService : Service() {
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private var providers = emptyList<String>()
     private var point: GeoPoint? = null
+    private var lastTick = 0L
+    private var ticks = 0
+    private val wakeLock by lazy {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Tenere:route")
+            .apply { setReferenceCounted(false) }
+    }
 
     private val tick = object : Runnable {
         override fun run() {
+            move()
             if (push()) handler.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -54,7 +65,10 @@ class MockLocationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val target = intent?.getStringExtra(EXTRA_POINT)?.let(::parsePoint) ?: PointStore(this).last
+        // Kalau service dihidupkan ulang oleh sistem, rutenya sudah hilang: diam di posisi terakhir.
+        if (intent?.action != ACTION_ROUTE) mutableTrip.value = null
+        val target = mutableTrip.value?.point
+            ?: intent?.getStringExtra(EXTRA_POINT)?.let(::parsePoint) ?: PointStore(this).last
         // Wajib dipanggil segera setelah startForegroundService, juga kalau nanti gagal.
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), type)
@@ -73,6 +87,7 @@ class MockLocationService : Service() {
         }
         handler.removeCallbacks(tick)
         mutableActive.value = target
+        lastTick = SystemClock.elapsedRealtime()
         tick.run()
         return START_STICKY
     }
@@ -82,19 +97,20 @@ class MockLocationService : Service() {
         // Kembalikan GPS asli.
         providers.forEach { runCatching { locationManager.removeTestProvider(it) } }
         mutableActive.value = null
+        mutableTrip.value = null
+        if (wakeLock.isHeld) wakeLock.release()
         super.onDestroy()
     }
 
     private fun fail(message: String): Int {
         error.value = message
+        mutableTrip.value = null
         stopSelf()
         return START_NOT_STICKY
     }
 
     private fun addProviders(): List<String> {
-        val names = mutableListOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) names += LocationManager.FUSED_PROVIDER
-        return names.filter { name ->
+        return providerNames().filter { name ->
             try {
                 runCatching { locationManager.removeTestProvider(name) }
                 locationManager.addTestProvider(
@@ -109,8 +125,26 @@ class MockLocationService : Service() {
         }
     }
 
+    /** Majukan perjalanan sesuai waktu yang benar-benar berlalu. */
+    private fun move() {
+        val now = SystemClock.elapsedRealtime()
+        val seconds = (now - lastTick) / 1000.0
+        lastTick = now
+        val trip = mutableTrip.updateAndGet { it?.advance(seconds) }
+        if (trip?.moving == true) {
+            wakeLock.acquire(WAKE_MS) // diperpanjang tiap detik, lepas sendiri kalau service mati
+        } else if (wakeLock.isHeld) {
+            wakeLock.release()
+        }
+        if (trip == null) return
+        point = trip.point
+        mutableActive.value = trip.point
+        if (ticks++ % 10 == 0) PointStore(this).last = trip.point
+    }
+
     private fun push(): Boolean {
         val p = point ?: return false
+        val trip = mutableTrip.value
         return try {
             providers.forEach { name ->
                 locationManager.setTestProviderLocation(name, Location(name).apply {
@@ -118,6 +152,10 @@ class MockLocationService : Service() {
                     longitude = p.lng
                     accuracy = 5f
                     altitude = 0.0
+                    if (trip != null) {
+                        speed = if (trip.moving) trip.speedKmh / 3.6f else 0f
+                        bearing = trip.bearing
+                    }
                     time = System.currentTimeMillis()
                     elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
                 })
@@ -140,7 +178,7 @@ class MockLocationService : Service() {
         val stop = Intent(this@MockLocationService, MockLocationService::class.java).setAction(ACTION_STOP)
         setSmallIcon(R.drawable.ic_pin)
         setContentTitle("Fake GPS is on")
-        setContentText(p?.toString())
+        setContentText(if (mutableTrip.value != null) "Following a route" else p?.toString())
         setOngoing(true)
         setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         setContentIntent(PendingIntent.getActivity(this@MockLocationService, 0, open, PendingIntent.FLAG_IMMUTABLE))
@@ -152,13 +190,20 @@ class MockLocationService : Service() {
         private const val CHANNEL = "fake_gps"
         private const val NOTIFICATION_ID = 1
         private const val INTERVAL_MS = 1000L
+        private const val WAKE_MS = 30_000L
         private const val ACTION_STOP = "stop"
+        private const val ACTION_ROUTE = "route"
         private const val EXTRA_POINT = "point"
 
         private val mutableActive = MutableStateFlow<GeoPoint?>(null)
 
         /** Lokasi palsu yang sedang aktif, atau null kalau mati. */
         val active: StateFlow<GeoPoint?> = mutableActive
+
+        private val mutableTrip = MutableStateFlow<Trip?>(null)
+
+        /** Simulasi rute yang sedang berjalan, atau null kalau diam di satu titik. */
+        val trip: StateFlow<Trip?> = mutableTrip
         val error = MutableStateFlow<String?>(null)
 
         fun start(context: Context, point: GeoPoint) {
@@ -167,8 +212,34 @@ class MockLocationService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
+        fun startTrip(context: Context, trip: Trip) {
+            mutableTrip.value = trip
+            val intent = Intent(context, MockLocationService::class.java).setAction(ACTION_ROUTE)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun setSpeed(speedKmh: Int) = mutableTrip.update { it?.copy(speedKmh = speedKmh) }
+
+        fun setPaused(paused: Boolean) = mutableTrip.update { it?.copy(paused = paused) }
+
         fun stop(context: Context) {
             context.stopService(Intent(context, MockLocationService::class.java))
+        }
+
+        /**
+         * Kembalikan GPS asli kalau lokasi palsu tertinggal di sistem, misalnya setelah
+         * aplikasi dihentikan paksa atau diperbarui tanpa sempat menjalankan onDestroy.
+         */
+        fun cleanUp(context: Context) {
+            if (active.value != null || !isAllowed(context)) return
+            val manager = context.getSystemService(LocationManager::class.java)
+            providerNames().forEach { runCatching { manager.removeTestProvider(it) } }
+        }
+
+        private fun providerNames(): List<String> = buildList {
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
         }
 
         /** Apakah Tenere sudah dipilih di Developer Options. */
@@ -183,5 +254,11 @@ class MockLocationService : Service() {
             }
             return mode == AppOpsManager.MODE_ALLOWED
         }
+    }
+}
+
+class UpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) MockLocationService.cleanUp(context)
     }
 }

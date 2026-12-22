@@ -8,12 +8,20 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import androidx.core.location.LocationManagerCompat
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+
+private const val TIMEOUT_MS = 12_000L
+private const val RECENT_NANOS = 60_000_000_000L // 1 menit
 
 val LOCATION_PERMISSIONS = arrayOf(
     Manifest.permission.ACCESS_FINE_LOCATION,
@@ -33,13 +41,24 @@ suspend fun currentLocation(context: Context): GeoPoint? {
         add(LocationManager.NETWORK_PROVIDER)
         add(LocationManager.GPS_PROVIDER)
     }
-    for (provider in providers) {
-        val location = withTimeoutOrNull(10_000) { request(context, manager, provider) } ?: continue
-        // Sisa lokasi palsu yang baru dihentikan bukan lokasi asli.
-        if (!LocationCompat.isMock(location)) return GeoPoint(location.latitude, location.longitude)
+    lastKnown(manager, providers)?.let { return it }
+    // Semua sumber ditanya bersamaan; yang pertama menjawab dengan lokasi asli dipakai.
+    return withTimeoutOrNull(TIMEOUT_MS) {
+        channelFlow {
+            providers.forEach { provider -> launch { send(request(context, manager, provider)) } }
+        }.mapNotNull { it?.realPoint() }.firstOrNull()
     }
-    return null
 }
+
+/** Sisa lokasi palsu yang baru dihentikan bukan lokasi asli. */
+private fun Location.realPoint(): GeoPoint? =
+    if (LocationCompat.isMock(this)) null else GeoPoint(latitude, longitude)
+
+@SuppressLint("MissingPermission") // sudah dicek di currentLocation
+private fun lastKnown(manager: LocationManager, providers: List<String>): GeoPoint? = providers
+    .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
+    .filter { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < RECENT_NANOS && !LocationCompat.isMock(it) }
+    .minByOrNull { it.accuracy }?.realPoint()
 
 @SuppressLint("MissingPermission") // sudah dicek di currentLocation
 private suspend fun request(context: Context, manager: LocationManager, provider: String): Location? =

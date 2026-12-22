@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,15 +46,25 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 import kotlin.math.roundToInt
 
 private val DEFAULT_POINT = GeoPoint(-6.175392, 106.827153) // Monas, Jakarta
@@ -93,18 +105,24 @@ fun GpsScreen() {
     }
 
     // Tanpa izin notifikasi, lokasi palsu tetap berjalan.
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        MockLocationService.start(context, center)
+        pending?.invoke()
+        pending = null
     }
-    fun start() {
+    fun whenReady(action: () -> Unit) {
         when {
             !allowed -> showSetup = true
             Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED -> notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else -> MockLocationService.start(context, center)
+            ) != PackageManager.PERMISSION_GRANTED -> {
+                pending = action
+                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else -> action()
         }
     }
+    fun start() = whenReady { MockLocationService.start(context, center) }
 
     val scope = rememberCoroutineScope()
     var locating by remember { mutableStateOf(false) }
@@ -114,11 +132,41 @@ fun GpsScreen() {
     fun findMe() {
         locationOn = isLocationOn(context)
         if (!locationOn) return toast(context, "Turn on Location on this phone first")
+        MockLocationService.cleanUp(context)
         locating = true
         scope.launch {
-            val found = currentLocation(context)
-            locating = false
-            if (found != null) goTo(found, 16.0) else toast(context, "Could not find your location")
+            val found = try {
+                currentLocation(context)
+            } finally {
+                locating = false
+            }
+            if (found != null) goTo(found, 16.0)
+            else toast(context, "Could not find your location. Try again near a window or outdoors.")
+        }
+    }
+    val trip by MockLocationService.trip.collectAsStateWithLifecycle()
+    var routeMode by rememberSaveable { mutableStateOf(MockLocationService.trip.value != null) }
+    var plan by remember { mutableStateOf(RoutePlan()) }
+    var finding by remember { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val shownRoute = trip?.route ?: plan.route.takeIf { routeMode }
+    fun findRoute() {
+        finding = true
+        scope.launch {
+            val result = runCatching { findRoute(plan.stops, plan.mode) }
+            delay(1000) // batas server: satu permintaan per detik
+            finding = false
+            result.onSuccess { route ->
+                plan = plan.copy(route = route)
+                val bounds = LatLngBounds.Builder().includes(route.points.map { LatLng(it.lat, it.lng) }).build()
+                map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 120))
+            }.onFailure {
+                toast(
+                    context,
+                    if (it is NoRouteException) "No road found between these stops"
+                    else "Could not get the route. Check your internet connection.",
+                )
+            }
         }
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -137,8 +185,8 @@ fun GpsScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            PointMap(center, active, onReady = { map = it }, onCenter = { center = it })
-            Icon(
+            PointMap(center, active, shownRoute, if (routeMode && trip == null) plan.stops else emptyList(), onReady = { map = it }, onCenter = { center = it })
+            if (trip == null || !routeMode) Icon(
                 painterResource(R.drawable.ic_pin),
                 contentDescription = null,
                 // Ujung pin (22/24 dari tinggi ikon) tepat di tengah peta.
@@ -168,10 +216,79 @@ fun GpsScreen() {
             }
         }
         Column(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(20.dp, 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            PanelHandle(collapsed) { collapsed = it }
+            fun addStop() {
+                if (plan.stops.lastOrNull() == center) toast(context, "Move the map to the next stop first")
+                else plan = plan.copy(stops = plan.stops + center, route = null)
+            }
+            fun startTrip() {
+                val route = plan.route ?: return
+                whenReady { MockLocationService.startTrip(context, Trip(route, plan.speedKmh, plan.backAndForth)) }
+            }
+            if (collapsed) {
+                val now = trip
+                val place = active ?: center
+                val (title, detail) = when {
+                    routeMode && now != null -> tripStatus(now) to
+                        "${formatDistance(now.traveled)} of ${formatDistance(now.route.length)}"
+                    routeMode -> (if (plan.stops.size == 1) "1 stop" else "${plan.stops.size} stops") to
+                        "${plan.mode.label} · ${plan.speedKmh} km/h"
+                    else -> (if (active != null) "Fake GPS is on" else "Fake GPS is off") to
+                        (favorites.at(place)?.name ?: place.toString())
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            detail, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (routeMode && now != null) {
+                        if (!now.arrived) {
+                            SmallButton(if (now.paused) "Resume" else "Pause") { MockLocationService.setPaused(!now.paused) }
+                        }
+                        SmallButton("Stop", MaterialTheme.colorScheme.error) { MockLocationService.stop(context) }
+                    } else if (routeMode) {
+                        val quiet = MaterialTheme.colorScheme.surfaceContainerHighest
+                        if (plan.route != null) SmallButton("Start", onClick = ::startTrip)
+                        else {
+                            if (plan.stops.size < MAX_STOPS) {
+                                SmallButton(if (plan.stops.isEmpty()) "Add start" else "Add stop", quiet, !finding, ::addStop)
+                            }
+                            if (plan.stops.size >= 2) {
+                                SmallButton(if (finding) "Finding" else "Find", enabled = !finding, onClick = ::findRoute)
+                            }
+                        }
+                    } else if (active == null) SmallButton("Start", onClick = ::start)
+                    else {
+                        if (center != active) SmallButton("Move here", onClick = ::start)
+                        SmallButton("Stop", MaterialTheme.colorScheme.error) { MockLocationService.stop(context) }
+                    }
+                }
+            } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Segments(listOf("Point", "Route"), if (routeMode) 1 else 0) { routeMode = it == 1 }
+            val running = trip
+            if (routeMode && running != null) {
+                TripControls(
+                    running,
+                    onSpeed = MockLocationService::setSpeed,
+                    onPause = MockLocationService::setPaused,
+                    onStop = { MockLocationService.stop(context) },
+                )
+            } else if (routeMode) {
+                RoutePlanner(
+                    plan, finding,
+                    nameOf = { favorites.at(it)?.name ?: it.toString() },
+                    onChange = { plan = it },
+                    onAddStop = ::addStop,
+                    onFind = ::findRoute,
+                    onStart = ::startTrip,
+                )
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(10.dp).clip(CircleShape)
                         .background(if (active != null) Color(0xFF30D158) else MaterialTheme.colorScheme.outline),
@@ -205,7 +322,7 @@ fun GpsScreen() {
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!routeMode) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val shape = CircleShape
                 if (active == null) {
                     Button(::start, Modifier.weight(1f).height(50.dp), shape = shape) { Text("Start", fontSize = 16.sp) }
@@ -220,6 +337,7 @@ fun GpsScreen() {
                         Button(::start, Modifier.weight(1f).height(50.dp), shape = shape) { Text("Move here", fontSize = 16.sp) }
                     }
                 }
+            }
             }
         }
     }
@@ -247,6 +365,8 @@ fun GpsScreen() {
 private fun PointMap(
     start: GeoPoint,
     active: GeoPoint?,
+    route: Route?,
+    stops: List<GeoPoint>,
     onReady: (MapLibreMap) -> Unit,
     onCenter: (GeoPoint) -> Unit,
 ) {
@@ -274,7 +394,28 @@ private fun PointMap(
             }
         }
     }
-    LaunchedEffect(map) { map?.setStyle(mapStyle(context)) }
+    var line by remember { mutableStateOf<GeoJsonSource?>(null) }
+    LaunchedEffect(map) {
+        map?.setStyle(mapStyle(context)) { style ->
+            val source = GeoJsonSource("route")
+            style.addSource(source)
+            val layer = LineLayer("route", "route").withProperties(
+                PropertyFactory.lineColor("#0A84FF"),
+                PropertyFactory.lineWidth(6f),
+                PropertyFactory.lineOpacity(0.85f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            )
+            style.addLayerBelow(layer, "name_waterway") // di atas jalan, di bawah tulisan
+            line = source
+        }
+    }
+    LaunchedEffect(line, route) {
+        val features = listOfNotNull(route).map { r ->
+            Feature.fromGeometry(LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lng, it.lat) }))
+        }
+        line?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
 
     DisposableEffect(lifecycle) {
         var started = false
@@ -300,18 +441,23 @@ private fun PointMap(
 
     Box(Modifier.fillMaxSize()) {
         AndroidView({ view }, Modifier.fillMaxSize())
-        // Titik biru: lokasi palsu yang sedang aktif.
         val ready = map
-        if (active != null && ready != null) {
-            Box(
-                Modifier.offset {
-                    moves // baca state supaya posisi dihitung ulang saat peta bergerak
-                    val p = ready.projection.toScreenLocation(LatLng(active.lat, active.lng))
-                    val half = 9.dp.toPx()
-                    IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
-                }.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-                    .border(3.dp, Color.White, CircleShape),
-            )
+        if (ready != null) {
+            // [moves] dibaca saat menghitung posisi, supaya ikut diperbarui ketika peta bergerak.
+            fun Modifier.onMap(point: GeoPoint, size: Dp) = offset {
+                moves
+                val p = ready.projection.toScreenLocation(LatLng(point.lat, point.lng))
+                val half = size.toPx() / 2
+                IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
+            }.size(size)
+            stops.forEachIndexed { i, stop -> Box(Modifier.onMap(stop, 24.dp)) { StopBadge(stopLetter(i)) } }
+            // Titik biru: lokasi palsu yang sedang aktif.
+            if (active != null) {
+                Box(
+                    Modifier.onMap(active, 18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .border(3.dp, Color.White, CircleShape),
+                )
+            }
         }
     }
 }

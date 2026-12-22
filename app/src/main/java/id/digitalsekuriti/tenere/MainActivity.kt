@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        MockLocationService.cleanUp(this)
         volumeControlStream = AudioManager.STREAM_MUSIC // tombol volume mengatur bunyi scan
         setContent {
             TenereTheme { App() }

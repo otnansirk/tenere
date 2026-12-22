@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Simulasi rute tetap bergerak saat layar mati. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Hanya untuk tombol "lokasi saat ini" di peta; diminta saat tombolnya diketuk. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -37,6 +39,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Provides a user-selected mock location until the user stops it" />
         </service>
+
+        <!-- Pembaruan aplikasi mematikan service tanpa sempat mengembalikan GPS asli. -->
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
