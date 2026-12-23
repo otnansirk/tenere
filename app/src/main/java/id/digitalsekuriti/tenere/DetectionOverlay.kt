@@ -1,19 +1,19 @@
 package id.digitalsekuriti.tenere
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -68,41 +68,122 @@ private fun alignCorners(old: List<Offset>, new: List<Offset>): List<Offset> =
     new.indices.map { shift -> new.indices.map { new[(it + shift) % new.size] } }
         .minByOrNull { c -> c.indices.sumOf { (c[it] - old[it]).getDistanceSquared().toDouble() } } ?: new
 
-@Composable
-fun DetectionOverlay(tracks: List<BoxTrack>, numbers: Map<String, Int>) {
-    tracks.forEach { track -> key(track.key) { DetectionBox(track, numbers[track.code.id]) } }
+/** Kode yang diikuti bingkai utama: yang paling lama terlihat, atau null supaya kembali ke tengah. */
+fun List<BoxTrack>.lead(): BoxTrack? = filter { it.visible }.minWithOrNull(compareBy({ it.firstSeen }, { it.key }))
+
+/** Bingkai diam di tengah layar; urutan sudut searah jarum jam dari kiri atas. */
+fun homeCorners(width: Float, height: Float): List<Offset> {
+    val half = minOf(width * 0.62f, height * 0.42f) / 2
+    val x = width / 2
+    val y = height * 0.46f // sedikit ke atas, menjauhi tombol di bawah
+    return listOf(Offset(x - half, y - half), Offset(x + half, y - half), Offset(x + half, y + half), Offset(x - half, y + half))
 }
 
+/** Lebarkan kotak sejauh [by] di tiap sisi, supaya bingkai tidak menutupi kodenya. */
+fun List<Offset>.outset(by: Float): List<Offset> = indices.map { i ->
+    val p = this[i]
+    p + (direction(this[(i + size - 1) % size], p) + direction(this[(i + 1) % size], p)) * by
+}
+
+private fun direction(from: Offset, to: Offset): Offset {
+    val d = to - from
+    val length = d.getDistance()
+    return if (length < 0.01f) Offset.Zero else d / length
+}
+
+private val FrameColors = listOf(Color(0xFF4285F4), Color(0xFFEA4335), Color(0xFFFBBC04), Color(0xFF34A853))
+
+/**
+ * Bingkai warna-warni yang menunggu di tengah lalu meluncur ke kode yang terbaca.
+ * Kode kedua dan seterusnya mendapat bingkai sendiri yang keluar dari bingkai utama.
+ */
 @Composable
-private fun DetectionBox(track: BoxTrack, number: Int?) {
-    val measurer = rememberTextMeasurer()
-    val corners = track.code.corners.map {
-        animateOffsetAsState(it, spring(stiffness = Spring.StiffnessMediumLow), label = "corner")
-    }
-    val color = Color(0xFF00E676)
-    val alpha = remember { Animatable(0f) }
-    LaunchedEffect(track.visible) {
-        alpha.animateTo(if (track.visible) 1f else 0f, tween(BOX_FADE_MS.toInt()))
-    }
-    Canvas(Modifier.fillMaxSize()) {
-        val path = Path().apply {
-            corners.forEachIndexed { i, c -> if (i == 0) moveTo(c.value.x, c.value.y) else lineTo(c.value.x, c.value.y) }
-            close()
+fun DetectionOverlay(tracks: List<BoxTrack>, numbers: Map<String, Int>) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val home = remember(constraints) { homeCorners(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) }
+        val pad = with(LocalDensity.current) { 12.dp.toPx() }
+        val lead = tracks.lead()
+        val leadCorners = animatedCorners(lead?.code?.corners?.outset(pad) ?: home) { home }
+        val locked by animateFloatAsState(if (lead != null) 1f else 0f, tween(250), label = "locked")
+        val appear = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, tween(350)) }
+
+        if (lead == null) {
+            val breath by rememberInfiniteTransition(label = "breath").animateFloat(
+                0.97f, 1.03f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "breath",
+            )
+            Frame(leadCorners, { locked }, { appear.value }, { breath + (1f - appear.value) * 0.25f }, null)
+        } else {
+            Frame(leadCorners, { locked }, { appear.value }, { 1f }, numbers[lead.code.id])
         }
-        drawPath(path, color, alpha = 0.18f * alpha.value)
-        drawPath(path, color, alpha = alpha.value, style = Stroke(width = 4.dp.toPx(), join = StrokeJoin.Round))
+        // Saat tidak ada kode lagi, hanya bingkai utama yang tersisa dan kembali ke tengah.
+        if (lead != null) tracks.filter { it.key != lead.key }.forEach { track ->
+            key(track.key) {
+                val corners = animatedCorners(track.code.corners.outset(pad)) { leadCorners.map { it.value } }
+                val alpha by animateFloatAsState(if (track.visible) 1f else 0f, tween(BOX_FADE_MS.toInt()), label = "alpha")
+                Frame(corners, { 1f }, { alpha }, { 1f }, numbers[track.code.id])
+            }
+        }
+    }
+}
+
+/** Sudut yang bergerak halus ke [target], dimulai dari [start] saat pertama tampil. */
+@Composable
+private fun animatedCorners(target: List<Offset>, start: () -> List<Offset>): List<State<Offset>> {
+    val first = remember { Snapshot.withoutReadObservation(start) }
+    var goal by remember { mutableStateOf(first) }
+    LaunchedEffect(target) { goal = alignCorners(goal, target) }
+    return List(4) {
+        animateOffsetAsState(goal[it], spring(dampingRatio = 0.75f, stiffness = 300f), label = "corner")
+    }
+}
+
+/** [locked] 0 = empat siku terpisah, 1 = siku menyambung mengelilingi kode. */
+@Composable
+private fun Frame(
+    corners: List<State<Offset>>,
+    locked: () -> Float,
+    alpha: () -> Float,
+    scale: () -> Float,
+    number: Int?,
+) {
+    val measurer = rememberTextMeasurer()
+    val path = remember { Path() }
+    Canvas(Modifier.fillMaxSize()) {
+        val raw = corners.map { it.value }
+        val middle = raw.fold(Offset.Zero) { sum, c -> sum + c } / raw.size.toFloat()
+        val points = raw.map { middle + (it - middle) * scale() }
+        val width = 5.dp.toPx()
+        // Bayangan tipis dulu, supaya warnanya tetap terbaca di atas kertas putih.
+        for (pass in 0..1) points.forEachIndexed { i, p ->
+            val before = points[(i + 3) % 4] - p
+            val after = points[(i + 1) % 4] - p
+            val radius = minOf(22.dp.toPx(), before.getDistance() * 0.3f, after.getDistance() * 0.3f)
+            val reach = 0.26f + 0.24f * locked()
+            path.reset()
+            val from = p + before * reach
+            val to = p + after * reach
+            val a = p + direction(Offset.Zero, before) * radius
+            val b = p + direction(Offset.Zero, after) * radius
+            path.moveTo(from.x, from.y)
+            // Pada sisi yang sangat pendek, lengkungan bisa lebih panjang dari sikunya.
+            if (radius < before.getDistance() * reach) path.lineTo(a.x, a.y)
+            path.quadraticTo(p.x, p.y, b.x, b.y)
+            if (radius < after.getDistance() * reach) path.lineTo(to.x, to.y)
+            drawPath(
+                path,
+                if (pass == 0) Color.Black else FrameColors[i],
+                alpha = alpha().coerceIn(0f, 1f) * if (pass == 0) 0.25f else 1f,
+                style = Stroke(if (pass == 0) width + 3.dp.toPx() else width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
         if (number != null) {
-            val middle = corners.fold(Offset.Zero) { sum, c -> sum + c.value } / corners.size.toFloat()
             val text = measurer.measure(
                 number.toString(),
                 TextStyle(color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold),
             )
-            drawCircle(color, radius = 16.dp.toPx(), center = middle, alpha = alpha.value)
-            drawText(
-                text,
-                topLeft = middle - Offset(text.size.width / 2f, text.size.height / 2f),
-                alpha = alpha.value,
-            )
+            drawCircle(Color.White, radius = 16.dp.toPx(), center = middle, alpha = alpha())
+            drawText(text, topLeft = middle - Offset(text.size.width / 2f, text.size.height / 2f), alpha = alpha())
         }
     }
 }

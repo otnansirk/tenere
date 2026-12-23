@@ -39,4 +39,22 @@ class BoxTrackTest {
     @Test fun identicalCodesAreListedOnce() {
         assertEquals(1, emptyList<BoxTrack>().merge(listOf(code, code), 0).visibleCodes().size)
     }
+
+    @Test
+    fun frameFollowsTheOldestVisibleCode() {
+        val square = homeCorners(100f, 100f)
+        fun track(key: String, first: Long, visible: Boolean = true) =
+            BoxTrack(key, SeenCode(key, "QR Code", square), first, first, visible)
+        assertEquals("b", listOf(track("a", 5), track("b", 2)).lead()?.key)
+        assertEquals("a", listOf(track("a", 5), track("b", 2, visible = false)).lead()?.key)
+        assertEquals(null, listOf(track("b", 2, visible = false)).lead())
+    }
+
+    @Test
+    fun outsetGrowsEverySideAndSurvivesFlatBarcodes() {
+        val box = listOf(Offset(10f, 10f), Offset(30f, 10f), Offset(30f, 20f), Offset(10f, 20f))
+        assertEquals(listOf(Offset(5f, 5f), Offset(35f, 5f), Offset(35f, 25f), Offset(5f, 25f)), box.outset(5f))
+        val flat = listOf(Offset(0f, 0f), Offset(9f, 0f), Offset(9f, 0f), Offset(0f, 0f))
+        assertTrue(flat.outset(5f).all { it.x.isFinite() && it.y.isFinite() })
+    }
 }

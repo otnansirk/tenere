@@ -19,6 +19,12 @@ android {
         // 1.2.3 -> 10203, jadi selalu naik bersama versinya.
         versionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
         versionName = appVersion
+        manifestPlaceholders["appLabel"] = "Tenere"
+        // Build laptop memakai kunci lain, jadi dipasang sebagai aplikasi terpisah di samping versi rilis.
+        if (releaseKeystore == null) {
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Tenere Dev"
+        }
     }
 
     signingConfigs {
