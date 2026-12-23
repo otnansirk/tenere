@@ -135,7 +135,7 @@ private fun ResultItem(item: ScanItem, number: Int?) {
 
 /** One row with a label and a value; hidden when the value is empty. */
 @Composable
-private fun Detail(label: String, value: String, copyable: Boolean = true, sensitive: Boolean = false) {
+internal fun Detail(label: String, value: String, copyable: Boolean = true, sensitive: Boolean = false) {
     if (value.isBlank()) return
     val context = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically) {

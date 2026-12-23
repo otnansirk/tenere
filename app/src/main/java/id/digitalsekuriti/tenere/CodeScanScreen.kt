@@ -219,11 +219,14 @@ private fun Scanner(
             textTracks = textTracks.follow(seen, now)
             val near = textTracks.filter { it.box.visible }
                 .sortedBy { ((it.box.code.corners[0] + it.box.code.corners[2]) / 2f - middle).getDistance() }
+            val labels = chips.associate { it.finding.id to it.finding.subtitle }
             chips = chips.updated(near.mapNotNull { it.sure }, now, textTracks)
             // The frame moves from the first reading; the button waits until the text is certain.
             val before = tracks.filter { it.visible }.mapTo(mutableSetOf()) { it.key }
             tracks = textTracks.boxesFor(chips)
             if (dev) {
+                val relabeled = chips.count { chip -> labels[chip.finding.id].let { it != null && it != chip.finding.subtitle } }
+                if (relabeled > 0) Log.i("TenereText", "label changed on $relabeled button(s)")
                 val after = tracks.filter { it.visible }.mapTo(mutableSetOf()) { it.key }
                 if (after != before) Log.i("TenereText", "boxes=${after.size} +${(after - before).size} -${(before - after).size} chips=${chips.size}")
             }
@@ -269,7 +272,7 @@ private fun Scanner(
                 contentColor = Color.White,
             ) {
                 Text(
-                    if (textMode) "Point at an account name, phone, email or website" else "Point the camera at a QR code or barcode",
+                    if (textMode) "Point at an account, phone, bank number, email or website" else "Point the camera at a QR code or barcode",
                     Modifier.padding(16.dp, 8.dp), fontSize = 14.sp, textAlign = TextAlign.Center,
                 )
             }

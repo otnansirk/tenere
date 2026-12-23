@@ -37,7 +37,7 @@ class TextFinderTest {
         listOf(
             "KOPI SENJA", "Buka 08.00 - 22.00", "Es kopi susu Rp18.000", "TikTok Shop", "Follow IG kami", "2 x 500 ml",
             "Exp 12-02-2027", "SN 8991234567890", "Diskon 50% s/d 31/12/2026", "Jl. Kaliurang KM 5,5 No. 12", "IG", "WA",
-            "No. Rek 1234567890", "Aqua 600ml x 24",
+            "Aqua 600ml x 24",
         ).forEach(::none)
     }
 

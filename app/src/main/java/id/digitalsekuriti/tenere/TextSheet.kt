@@ -31,6 +31,7 @@ private val FindingKind.icon: Int
     get() = when (this) {
         FindingKind.ACCOUNT -> R.drawable.ic_contact
         FindingKind.PHONE -> R.drawable.ic_phone
+        FindingKind.BANK -> R.drawable.ic_bank
         FindingKind.EMAIL -> R.drawable.ic_mail
         FindingKind.WEBSITE -> R.drawable.ic_open
     }
@@ -90,10 +91,12 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                 when (finding.kind) {
                     FindingKind.ACCOUNT -> "Find this account"
                     FindingKind.PHONE -> "Phone number"
+                    FindingKind.BANK -> "Bank account"
                     FindingKind.EMAIL -> "Email"
                     FindingKind.WEBSITE -> "Website"
                 },
-                "Check the text before you open it",
+                if (finding.kind == FindingKind.BANK) "Check every digit and the recipient's name before you transfer"
+                else "Check the text before you open it",
                 onDismiss,
             )
             OutlinedTextField(
@@ -108,6 +111,7 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                     keyboardType = when (finding.kind) {
                         FindingKind.ACCOUNT -> KeyboardType.Ascii
                         FindingKind.PHONE -> KeyboardType.Phone
+                        FindingKind.BANK -> KeyboardType.Number
                         FindingKind.EMAIL -> KeyboardType.Email
                         FindingKind.WEBSITE -> KeyboardType.Uri
                     },
@@ -134,6 +138,16 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                     }
                     if (!finding.whatsapp) call()
                     ActionIcon(R.drawable.ic_copy, "Copy") { copy(context, value.trim()) }
+                }
+                FindingKind.BANK -> {
+                    val digits = value.filter { it.isDigit() }
+                    // Groups of four are easier to compare with the printed number.
+                    Detail("Check the number", digits.chunked(4).joinToString(" "), copyable = false)
+                    Detail("Bank", finding.bank.orEmpty(), copyable = false)
+                    Detail("Name", finding.owner.orEmpty(), copyable = false)
+                    ActionBar {
+                        ActionIcon(R.drawable.ic_copy, "Copy", primary = true) { if (digits.isNotEmpty()) copy(context, digits) }
+                    }
                 }
                 FindingKind.EMAIL -> ActionBar {
                     ActionIcon(R.drawable.ic_mail, "Write", primary = true) {

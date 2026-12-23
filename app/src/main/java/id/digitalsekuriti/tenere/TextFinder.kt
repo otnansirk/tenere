@@ -21,26 +21,41 @@ enum class Social(val label: String, private val base: String, vararg val hints:
     }
 }
 
-enum class FindingKind { ACCOUNT, PHONE, EMAIL, WEBSITE }
+enum class FindingKind { ACCOUNT, PHONE, BANK, EMAIL, WEBSITE }
 
-/** Text the user can act on. [socials] are ordered by the closest hint. */
+/**
+ * Text the user can act on. [socials] are ordered by the closest hint. [bank] is the bank of an account
+ * number, or the e-wallet of a phone number; [owner] is the account holder printed next to it.
+ */
 data class Finding(
     val kind: FindingKind,
     val value: String,
     val socials: List<Social> = emptyList(),
     val whatsapp: Boolean = false,
+    val bank: String? = null,
+    val owner: String? = null,
 ) {
+    /** Keeps details that an earlier reading of the same text already found. */
+    fun orDetailsOf(old: Finding?): Finding = if (old == null) this else copy(
+        socials = socials.ifEmpty { old.socials },
+        whatsapp = whatsapp || old.whatsapp,
+        bank = bank ?: old.bank,
+        owner = owner ?: old.owner,
+    )
+
     val id: String get() = "$kind|${value.lowercase()}"
     val title: String
         get() = when (kind) {
             FindingKind.ACCOUNT -> if (' ' in value) value else "@$value"
             FindingKind.PHONE -> if (value.startsWith("+")) value else value.chunked(4).joinToString("-")
+            FindingKind.BANK -> listOfNotNull(bank, value).joinToString(" · ")
             else -> value
         }
     val subtitle: String
         get() = when (kind) {
             FindingKind.ACCOUNT -> socials.joinToString(", ") { it.label }.ifEmpty { "Account" }
-            FindingKind.PHONE -> if (whatsapp) "WhatsApp" else "Phone"
+            FindingKind.PHONE -> bank ?: if (whatsapp) "WhatsApp" else "Phone"
+            FindingKind.BANK -> owner ?: "Bank account"
             FindingKind.EMAIL -> "Email"
             FindingKind.WEBSITE -> "Website"
         }
@@ -111,7 +126,7 @@ fun whatsAppUrl(phone: String): String {
 }
 
 /** Searches one line. Hints between the previous finding and this one come first. */
-fun findInLine(line: String): List<Pair<IntRange, Finding>> {
+fun findInLine(line: String, near: List<String> = emptyList()): List<Pair<IntRange, Finding>> {
     val found = mutableListOf<Pair<IntRange, Finding>>()
     var rest = line
     // Recognized parts are masked so that later patterns do not read them again.
@@ -150,6 +165,10 @@ fun findInLine(line: String): List<Pair<IntRange, Finding>> {
         val text = m.value.trimEnd('.', ',', ')')
         m.range.takeIf { webLinkOrNull(websiteUrl(text)) != null }?.let { it to Finding(FindingKind.WEBSITE, text) }
     }
+    findAccounts(rest, near).forEach { item ->
+        found += item
+        rest = rest.replaceRange(item.first, "|".repeat(item.first.last - item.first.first + 1))
+    }
     scan(Phone) { m -> phoneOrNull(m.value)?.let { m.range to Finding(FindingKind.PHONE, it) } }
 
     var previousEnd = 0
@@ -162,7 +181,7 @@ fun findInLine(line: String): List<Pair<IntRange, Finding>> {
                 val hints = if (fromLink) emptyList() else hintsIn(before).ifEmpty { hintsIn(line) }
                 finding.copy(socials = (hints + finding.socials).distinct())
             }
-            FindingKind.PHONE -> finding.copy(whatsapp = finding.whatsapp || WhatsApp.containsMatchIn(line))
+            FindingKind.PHONE -> finding.copy(whatsapp = finding.whatsapp || WhatsApp.containsMatchIn(line), bank = walletIn(before))
             else -> finding
         }
     }
@@ -172,18 +191,21 @@ fun websiteUrl(text: String): String = if (text.startsWith("http", ignoreCase = 
 
 /** Searches all lines. Accounts without a hint on their own line use the hint from the nearest line. */
 fun findAll(lines: List<TextLine>): List<LineFinding> = lines.flatMapIndexed { i, line ->
-    findInLine(line.text).map { (range, finding) ->
-        val near by lazy {
-            lines.filterIndexed { j, _ -> j != i }
-                .map { it to (it.center - line.center).getDistance() }
-                .filter { (other, distance) -> distance <= 3 * maxOf(line.height, other.height) + line.width() / 2 }
-                .sortedBy { it.second }.map { it.first.text }
-        }
+    val near = lines.filterIndexed { j, _ -> j != i }
+        .map { it to (it.center - line.center).getDistance() }
+        .filter { (other, distance) -> distance <= 3 * maxOf(line.height, other.height) + line.width() / 2 }
+        .sortedBy { it.second }.map { it.first }
+    // The bank name is usually printed above its number, so lines below come last.
+    val aboveFirst = near.sortedBy { it.center.y > line.center.y + line.height / 2 }.map { it.text }
+    findInLine(line.text, aboveFirst).map { (range, finding) ->
         val better = when {
             finding.kind == FindingKind.ACCOUNT && finding.socials.isEmpty() ->
-                finding.copy(socials = near.map { hintsIn(it) }.firstOrNull { it.isNotEmpty() }.orEmpty())
+                finding.copy(socials = near.map { hintsIn(it.text) }.firstOrNull { it.isNotEmpty() }.orEmpty())
             finding.kind == FindingKind.PHONE && !finding.whatsapp ->
-                finding.copy(whatsapp = near.any { WhatsApp.containsMatchIn(it) })
+                finding.copy(
+                    whatsapp = near.any { WhatsApp.containsMatchIn(it.text) },
+                    bank = finding.bank ?: aboveFirst.firstNotNullOfOrNull(::walletIn),
+                )
             else -> finding
         }
         LineFinding(i, range, better)
@@ -195,7 +217,35 @@ private fun TextLine.width(): Float = (corners[1] - corners[0]).getDistance()
 /** Text readings often miss once or twice, so boxes are held longer than for barcodes. */
 const val TEXT_HOLD_MS = 1200L
 private const val ENOUGH_VOTES = 2
+private const val BANK_VOTES = 3 // one wrong digit sends money to someone else
 private const val MAX_VOTES = 4
+private const val LABEL_LEAD = 3
+
+/**
+ * How often each bank, owner and network was read next to one text. Those come from other lines, whose
+ * letters are misread now and then, so the shown one only changes when another clearly leads.
+ */
+data class LabelCounts(
+    val bank: Map<String, Int> = emptyMap(),
+    val owner: Map<String, Int> = emptyMap(),
+    val socials: Map<List<Social>, Int> = emptyMap(),
+) {
+    fun plus(f: Finding) = LabelCounts(bank.count(f.bank), owner.count(f.owner), socials.count(f.socials.ifEmpty { null }))
+
+    /** [new] with the labels of [old], except where the count now favors the new ones. */
+    fun settle(old: Finding, new: Finding) = new.orDetailsOf(old).copy(
+        bank = bank.pick(old.bank, new.bank),
+        owner = owner.pick(old.owner, new.owner),
+        socials = socials.pick(old.socials.ifEmpty { null }, new.socials.ifEmpty { null }).orEmpty(),
+    )
+
+    private fun <T : Any> Map<T, Int>.count(value: T?) = if (value == null) this else this + (value to (this[value] ?: 0) + 1)
+    private fun <T : Any> Map<T, Int>.pick(old: T?, new: T?): T? = when {
+        old == null -> new
+        new == null -> old
+        else -> if ((this[new] ?: 0) >= (this[old] ?: 0) + LABEL_LEAD) new else old
+    }
+}
 
 /**
  * One text, followed by its position rather than its content, so one misread letter does not
@@ -206,6 +256,7 @@ data class TextTrack(
     val votes: Map<String, Int>,
     val findings: Map<String, Finding>,
     val chosen: String? = null,
+    val labels: Map<String, LabelCounts> = emptyMap(),
 ) {
     val sure: Finding? get() = chosen?.let { findings[it] }
 }
@@ -230,11 +281,12 @@ fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List
         val old = pairs[i]
         val votes = old?.votes.orEmpty().mapValues { (id, n) -> if (id == found.id) n else n - 1 }.filterValues { it > 0 } +
             (found.id to minOf(MAX_VOTES, (old?.votes?.get(found.id) ?: 0) + 1))
-        val known = old?.findings?.get(found.id)
-        val finding = if (known != null && found.socials.isEmpty() && !found.whatsapp) known else found
+        val counts = (old?.labels?.get(found.id) ?: LabelCounts()).plus(found)
+        val finding = old?.findings?.get(found.id)?.let { counts.settle(it, found) } ?: found
         val top = votes.maxByOrNull { it.value }!!
+        val topKind = if (top.key == found.id) found.kind else old?.findings?.get(top.key)?.kind
         val chosen = when {
-            top.value < ENOUGH_VOTES -> old?.chosen
+            top.value < (if (topKind == FindingKind.BANK) BANK_VOTES else ENOUGH_VOTES) -> old?.chosen
             old?.chosen == null || top.value >= (votes[old.chosen] ?: 0) + 2 -> top.key
             else -> old.chosen
         }
@@ -251,6 +303,7 @@ fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List
                 // The reading that just lost is needed once more to replace its button's content.
                 .filterKeys { it in votes || it == chosen || it == old?.chosen },
             chosen,
+            (old?.labels.orEmpty() + (found.id to counts)).filterKeys { it in votes || it == chosen },
         )
     }
     val kept = free.filter { now - it.box.lastSeen <= TEXT_HOLD_MS + BOX_FADE_MS }.map {
@@ -328,8 +381,10 @@ fun List<Chip>.updated(seen: List<Finding>, now: Long, tracks: List<TextTrack> =
     val replaced = tracks.flatMap { t -> t.sure?.let { s -> (t.findings.keys - s.id).map { it to s } }.orEmpty() }
         .filter { it.first !in byId }.toMap()
     val kept = map { chip -> replaced[chip.finding.id]?.let { Chip(it, now) } ?: chip }.distinctBy { it.finding.id }.filter { it.finding.id in byId || now - it.lastSeen <= CHIP_HOLD_MS }.map { chip ->
-        val fresh = byId[chip.finding.id] ?: return@map chip
-        Chip(if (fresh.socials.isEmpty() && !fresh.whatsapp) chip.finding else fresh, now)
+        // The same text can appear twice with different labels around it; stay with the one already shown.
+        val same = seen.filter { it.id == chip.finding.id }.map { it.orDetailsOf(chip.finding) }
+        if (same.isEmpty()) return@map chip
+        Chip(same.firstOrNull { it == chip.finding } ?: same.first(), now)
     }.toMutableList()
     val known = kept.mapTo(mutableSetOf()) { it.finding.id }
     byId.values.filter { it.id !in known }.forEach { fresh ->
