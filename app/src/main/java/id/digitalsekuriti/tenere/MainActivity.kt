@@ -39,7 +39,7 @@ private enum class Tab(val label: String, val icon: Int) {
 
 @Composable
 private fun App() {
-    var tab by rememberSaveable { mutableStateOf(Tab.CODE) }
+    var tab by rememberSaveable { mutableStateOf(Tab.GPS) }
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {

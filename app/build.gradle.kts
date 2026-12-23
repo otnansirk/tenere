@@ -12,10 +12,25 @@ android {
         applicationId = "id.digitalsekuriti.tenere"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
-        // Hanya HP ARM, supaya APK lebih kecil. Tambahkan x86_64 bila memakai emulator.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = 2
+        versionName = "1.0"
+    }
+
+    buildTypes {
+        debug {
+            // Hanya HP ARM, supaya APK lebih kecil. Tambahkan x86_64 bila memakai emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+        release {
+            // Tambahkan "armeabi-v7a" kalau perlu mendukung HP lama 32-bit.
+            ndk { abiFilters += "arm64-v8a" }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Untuk pemakaian pribadi: kunci yang sama dengan versi debug, jadi data aplikasi tidak hilang.
+            // Play Store membutuhkan kunci tersendiri.
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     buildFeatures { compose = true }

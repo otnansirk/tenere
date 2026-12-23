@@ -79,6 +79,12 @@ class MockLocationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_SHOW_AGAIN) {
+            // Notifikasi digeser: munculkan lagi supaya pengguna tidak lupa Fake GPS masih menyala.
+            point?.let { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it)) }
+                ?: stopSelf()
+            return if (point != null) START_STICKY else START_NOT_STICKY
+        }
         if (intent?.action == ACTION_REFRESH && point != null) {
             runCatching { showNotification(point) }
             return START_STICKY
@@ -261,6 +267,9 @@ class MockLocationService : Service() {
         )
         val open = Intent(this@MockLocationService, MainActivity::class.java)
         val stop = Intent(this@MockLocationService, MockLocationService::class.java).setAction(ACTION_STOP)
+        val again = Intent(this@MockLocationService, MockLocationService::class.java).setAction(ACTION_SHOW_AGAIN)
+        setDeleteIntent(PendingIntent.getService(this@MockLocationService, 2, again, PendingIntent.FLAG_IMMUTABLE))
+        setOnlyAlertOnce(true)
         setSmallIcon(R.drawable.ic_pin)
         setContentTitle("Fake GPS is on")
         setContentText(if (mutableTrip.value != null) "Following a route" else p?.toString())
@@ -281,6 +290,7 @@ class MockLocationService : Service() {
         private const val ACTION_STOP = "stop"
         private const val ACTION_ROUTE = "route"
         private const val ACTION_REFRESH = "refresh"
+        private const val ACTION_SHOW_AGAIN = "show_again"
         private const val EXTRA_POINT = "point"
 
         private val mutableActive = MutableStateFlow<GeoPoint?>(null)

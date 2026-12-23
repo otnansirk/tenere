@@ -29,7 +29,7 @@ suspend fun findRoute(points: List<GeoPoint>, mode: TravelMode): Route = withCon
     try {
         connection.connectTimeout = 15_000
         connection.readTimeout = 20_000
-        connection.setRequestProperty("User-Agent", "Tenere-Android/0.1")
+        connection.setRequestProperty("User-Agent", "Tenere-Android/1.0")
         // OSRM menjawab 400 dengan kode "NoRoute" atau "NoSegment" kalau tidak ada jalan.
         if (connection.responseCode == 400) throw NoRouteException()
         if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
