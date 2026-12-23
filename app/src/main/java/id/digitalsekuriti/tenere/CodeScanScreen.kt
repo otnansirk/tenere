@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -155,6 +156,12 @@ private fun Scanner(
     var chips by remember { mutableStateOf(emptyList<Chip>()) }
     var textTracks by remember { mutableStateOf(emptyList<TextTrack>()) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
 
     DisposableEffect(owner) {
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
