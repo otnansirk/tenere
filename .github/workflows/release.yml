@@ -29,6 +29,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # Di awal, supaya secret yang salah ketahuan dalam hitungan detik.
+      - name: Check signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TENERE_KEYSTORE_BASE64 }}
+          TENERE_KEYSTORE_PASSWORD: ${{ secrets.TENERE_KEYSTORE_PASSWORD }}
+          KEY_FILE: ${{ runner.temp }}/check.jks
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          trap 'rm -f "$KEY_FILE"' EXIT
+          [ -n "$KEYSTORE_BASE64" ] || fail "Secret TENERE_KEYSTORE_BASE64 is missing"
+          [ -n "$TENERE_KEYSTORE_PASSWORD" ] || fail "Secret TENERE_KEYSTORE_PASSWORD is missing"
+          base64 -d <<< "$KEYSTORE_BASE64" > "$KEY_FILE" || fail "TENERE_KEYSTORE_BASE64 is not valid base64"
+          keytool -certreq -alias tenere -keystore "$KEY_FILE" -storepass:env TENERE_KEYSTORE_PASSWORD > /dev/null 2>&1 \
+            || fail "Cannot open the key: wrong TENERE_KEYSTORE_PASSWORD, incomplete TENERE_KEYSTORE_BASE64, or alias is not tenere"
+
       - name: Test and lint
         run: ./gradlew testDebugUnitTest lintDebug --console=plain
 
@@ -38,10 +53,6 @@ jobs:
           TENERE_KEYSTORE_PASSWORD: ${{ secrets.TENERE_KEYSTORE_PASSWORD }}
           TENERE_KEYSTORE: ${{ runner.temp }}/release.jks
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$TENERE_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Add the TENERE_KEYSTORE_BASE64 and TENERE_KEYSTORE_PASSWORD secrets first"
-            exit 1
-          fi
           trap 'rm -f "$TENERE_KEYSTORE"' EXIT
           base64 -d <<< "$KEYSTORE_BASE64" > "$TENERE_KEYSTORE"
           ./gradlew assembleRelease --no-daemon --console=plain
