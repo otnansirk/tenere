@@ -8,7 +8,9 @@
     <!-- Simulasi rute tetap bergerak saat layar mati. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- Hanya untuk tombol "lokasi saat ini" di peta; diminta saat tombolnya diketuk. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Untuk tombol "lokasi saat ini" dan mode mock Google Play Services. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Fungsi utama fitur Fake GPS; membuat Tenere muncul di "Select mock location app". -->
@@ -34,13 +36,13 @@
         <service
             android:name=".MockLocationService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|location">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Provides a user-selected mock location until the user stops it" />
         </service>
 
-        <!-- Pembaruan aplikasi mematikan service tanpa sempat mengembalikan GPS asli. -->
+        <!-- Pembaruan aplikasi mematikan service: lanjutkan, atau kembalikan GPS asli. -->
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

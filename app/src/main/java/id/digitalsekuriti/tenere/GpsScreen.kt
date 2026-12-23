@@ -1,12 +1,15 @@
 package id.digitalsekuriti.tenere
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,6 +76,7 @@ private val DEFAULT_POINT = GeoPoint(-6.175392, 106.827153) // Monas, Jakarta
 fun GpsScreen() {
     val context = LocalContext.current
     val active by MockLocationService.active.collectAsStateWithLifecycle()
+    val status by MockLocationService.status.collectAsStateWithLifecycle()
     val error by MockLocationService.error.collectAsStateWithLifecycle()
     var center by remember {
         mutableStateOf(MockLocationService.active.value ?: PointStore(context).last ?: DEFAULT_POINT)
@@ -80,6 +84,7 @@ fun GpsScreen() {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var allowed by remember { mutableStateOf(MockLocationService.isAllowed(context)) }
     var locationOn by remember { mutableStateOf(isLocationOn(context)) }
+    var batteryLimited by remember { mutableStateOf(isBatteryLimited(context)) }
     var showSetup by rememberSaveable { mutableStateOf(false) }
     val favoriteStore = remember { FavoriteStore(context) }
     var favorites by remember { mutableStateOf(favoriteStore.load()) }
@@ -94,6 +99,7 @@ fun GpsScreen() {
     LifecycleResumeEffect(Unit) {
         allowed = MockLocationService.isAllowed(context)
         locationOn = isLocationOn(context)
+        batteryLimited = isBatteryLimited(context)
         onPauseOrDispose { }
     }
     LaunchedEffect(error) {
@@ -104,23 +110,37 @@ fun GpsScreen() {
         }
     }
 
-    // Tanpa izin notifikasi, lokasi palsu tetap berjalan.
+    // Tanpa izin ini Fake GPS tetap jalan, tetapi aplikasi yang memakai Play Services
+    // (termasuk browser) bisa tetap membaca lokasi asli.
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (!hasLocationPermission(context)) {
+            toast(context, "Without location permission, some apps may still see your real location")
+        }
         pending?.invoke()
         pending = null
+        if (batteryLimited) allowBackground(context)
     }
     fun whenReady(action: () -> Unit) {
-        when {
-            !allowed -> showSetup = true
-            Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS,
-            ) != PackageManager.PERMISSION_GRANTED -> {
-                pending = action
-                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            else -> action()
+        if (!allowed) {
+            showSetup = true
+            return
         }
+        val missing = buildList {
+            if (!hasLocationPermission(context)) addAll(LOCATION_PERMISSIONS)
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missing.isEmpty()) {
+            action()
+            // Tanpa ini Android menolak menghidupkan lagi Fake GPS setelah dimatikan HP.
+            if (batteryLimited) allowBackground(context)
+            return
+        }
+        pending = action
+        permissions.launch(missing.toTypedArray())
     }
     fun start() = whenReady { MockLocationService.start(context, center) }
 
@@ -236,10 +256,11 @@ fun GpsScreen() {
                         "${formatDistance(now.traveled)} of ${formatDistance(now.route.length)}"
                     routeMode -> (if (plan.stops.size == 1) "1 stop" else "${plan.stops.size} stops") to
                         "${plan.mode.label} · ${plan.speedKmh} km/h"
-                    else -> (if (active != null) "Fake GPS is on" else "Fake GPS is off") to
+                    else -> status.title to
                         (favorites.at(place)?.name ?: place.toString())
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (active != null) StatusDot(status)
                     Column(Modifier.weight(1f)) {
                         Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(
@@ -247,7 +268,9 @@ fun GpsScreen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (routeMode && now != null) {
+                    if (status == MockStatus.STARTING && (now != null || !routeMode)) {
+                        SmallButton("Starting...", enabled = false) {}
+                    } else if (routeMode && now != null) {
                         if (!now.arrived) {
                             SmallButton(if (now.paused) "Resume" else "Pause") { MockLocationService.setPaused(!now.paused) }
                         }
@@ -272,9 +295,29 @@ fun GpsScreen() {
             } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Segments(listOf("Point", "Route"), if (routeMode) 1 else 0) { routeMode = it == 1 }
             val running = trip
+            status.detail?.let { detail ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(detail, Modifier.weight(1f), fontSize = 13.sp, color = PARTLY_ON)
+                    if (status == MockStatus.NEEDS_PERMISSION) {
+                        SmallButton("Allow", MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            whenReady {
+                                val point = active
+                                if (running == null && point != null) MockLocationService.start(context, point)
+                            }
+                        }
+                    }
+                }
+            }
+            if (routeMode && running != null && status == MockStatus.STARTING) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatusDot(status)
+                    Text(status.title, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (routeMode && running != null) {
                 TripControls(
                     running,
+                    starting = status == MockStatus.STARTING,
                     onSpeed = MockLocationService::setSpeed,
                     onPause = MockLocationService::setPaused,
                     onStop = { MockLocationService.stop(context) },
@@ -289,14 +332,11 @@ fun GpsScreen() {
                     onStart = ::startTrip,
                 )
             } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(10.dp).clip(CircleShape)
-                        .background(if (active != null) Color(0xFF30D158) else MaterialTheme.colorScheme.outline),
-                )
+                StatusDot(status)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (active != null) "Fake GPS is on" else "Fake GPS is off",
+                        status.title,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -315,6 +355,15 @@ fun GpsScreen() {
                     tint = if (saved) Color(0xFFFFCC00) else MaterialTheme.colorScheme.onSurface,
                 )
             }
+            if (batteryLimited) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Your phone may stop Fake GPS in the background, and apps would see your real location.",
+                        Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SmallButton("Allow", MaterialTheme.colorScheme.surfaceContainerHighest) { allowBackground(context) }
+                }
+            }
             if (!locationOn) {
                 Text(
                     "Location is turned off on this phone. Turn it on so other apps can receive the location.",
@@ -324,7 +373,9 @@ fun GpsScreen() {
             }
             if (!routeMode) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val shape = CircleShape
-                if (active == null) {
+                if (status == MockStatus.STARTING) {
+                    StartingButton(Modifier.weight(1f))
+                } else if (active == null) {
                     Button(::start, Modifier.weight(1f).height(50.dp), shape = shape) { Text("Start", fontSize = 16.sp) }
                 } else {
                     Button(
@@ -359,6 +410,23 @@ fun GpsScreen() {
             onChange = ::updateFavorites,
         )
     }
+}
+
+private val PARTLY_ON = Color(0xFFFF9F0A)
+
+/** Berputar selama lokasinya belum dipastikan; hijau hanya kalau sudah terbaca benar. */
+@Composable
+private fun StatusDot(status: MockStatus) {
+    if (status == MockStatus.STARTING) {
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+        return
+    }
+    val color = when (status) {
+        MockStatus.ON -> Color(0xFF30D158)
+        MockStatus.OFF -> MaterialTheme.colorScheme.outline
+        else -> PARTLY_ON
+    }
+    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
 }
 
 @Composable
@@ -572,5 +640,15 @@ private fun geocode(context: Context, query: String): List<Pair<String, GeoPoint
 
 private fun isLocationOn(context: Context): Boolean =
     LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java))
+
+private fun isBatteryLimited(context: Context): Boolean =
+    !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+@SuppressLint("BatteryLife") // fungsi utamanya memang harus terus berjalan sampai pengguna menekan Stop
+private fun allowBackground(context: Context) {
+    val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", context.packageName, null))
+    runCatching { context.startActivity(request) }
+        .onFailure { toast(context, "Open Settings > Apps > Tenere > Battery, then choose Unrestricted") }
+}
 
 private fun toast(context: Context, message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()

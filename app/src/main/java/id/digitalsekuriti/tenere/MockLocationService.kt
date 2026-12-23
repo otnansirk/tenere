@@ -1,5 +1,6 @@
 package id.digitalsekuriti.tenere
 
+import android.annotation.SuppressLint
 import android.app.AppOpsManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,6 +23,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -33,6 +35,11 @@ class PointStore(context: Context) {
     var last: GeoPoint?
         get() = prefs.getString("last", null)?.let(::parsePoint)
         set(value) = prefs.edit().putString("last", value?.toString()).apply()
+
+    /** Tetap true sampai pengguna menekan Stop, walau prosesnya dimatikan sistem. */
+    var running: Boolean
+        get() = prefs.getBoolean("running", false)
+        set(value) = prefs.edit().putBoolean("running", value).apply()
 }
 
 /**
@@ -43,8 +50,10 @@ class MockLocationService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private var providers = emptyList<String>()
+    private val playServices by lazy { PlayServicesMock(applicationContext) }
     private var point: GeoPoint? = null
     private var lastTick = 0L
+    private var startedAt = 0L
     private var ticks = 0
     private val wakeLock by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Tenere:route")
@@ -54,7 +63,11 @@ class MockLocationService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             move()
-            if (push()) handler.postDelayed(this, INTERVAL_MS)
+            if (push()) {
+                mutableStatus.value =
+                    mockStatus(androidConfirmed(), playServices.state, SystemClock.elapsedRealtime() - startedAt)
+                handler.postDelayed(this, INTERVAL_MS)
+            }
         }
     }
 
@@ -62,16 +75,30 @@ class MockLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            PointStore(this).running = false
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_REFRESH && point != null) {
+            runCatching { showNotification(point) }
+            return START_STICKY
         }
         // Kalau service dihidupkan ulang oleh sistem, rutenya sudah hilang: diam di posisi terakhir.
         if (intent?.action != ACTION_ROUTE) mutableTrip.value = null
         val target = mutableTrip.value?.point
             ?: intent?.getStringExtra(EXTRA_POINT)?.let(::parsePoint) ?: PointStore(this).last
         // Wajib dipanggil segera setelah startForegroundService, juga kalau nanti gagal.
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), type)
+        try {
+            showNotification(target)
+        } catch (e: IllegalStateException) {
+            // Android 12+: service yang dihidupkan ulang di latar belakang ditolak, kecuali Tenere
+            // bebas dari penghemat baterai. Beri tahu pengguna; status menyala tetap disimpan.
+            notifyStopped()
+            cleanUp(this)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        getSystemService(NotificationManager::class.java).cancel(STOPPED_ID)
         if (target == null) {
             stopSelf()
             return START_NOT_STICKY
@@ -86,8 +113,12 @@ class MockLocationService : Service() {
             if (providers.isEmpty()) return fail("This phone does not accept mock locations")
         }
         handler.removeCallbacks(tick)
+        PointStore(this).running = true
         mutableActive.value = target
         lastTick = SystemClock.elapsedRealtime()
+        startedAt = lastTick
+        mutableStatus.value = MockStatus.STARTING
+        playServices.expectNewPoint()
         tick.run()
         return START_STICKY
     }
@@ -96,6 +127,8 @@ class MockLocationService : Service() {
         handler.removeCallbacks(tick)
         // Kembalikan GPS asli.
         providers.forEach { runCatching { locationManager.removeTestProvider(it) } }
+        playServices.stop()
+        mutableStatus.value = MockStatus.OFF
         mutableActive.value = null
         mutableTrip.value = null
         if (wakeLock.isHeld) wakeLock.release()
@@ -104,9 +137,41 @@ class MockLocationService : Service() {
 
     private fun fail(message: String): Int {
         error.value = message
+        PointStore(this).running = false
         mutableTrip.value = null
         stopSelf()
         return START_NOT_STICKY
+    }
+
+    private fun notifyStopped() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(STOPPED_CHANNEL, "Fake GPS stopped", NotificationManager.IMPORTANCE_HIGH),
+        )
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(this, STOPPED_CHANNEL)
+            .setSmallIcon(R.drawable.ic_pin)
+            .setContentTitle("Your phone stopped Fake GPS")
+            .setContentText("Apps now see your real location. Tap to turn it back on.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(STOPPED_ID, notification)
+    }
+
+    private fun showNotification(target: GeoPoint?) {
+        val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocationPermission(this)) {
+            // Tipe location membuat mock Play Services tetap diizinkan saat Tenere tidak di layar.
+            val type = base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            try {
+                return ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), type)
+            } catch (e: SecurityException) {
+                // Dihidupkan ulang di latar belakang: tipe location belum boleh dipakai.
+            }
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), base)
     }
 
     private fun addProviders(): List<String> {
@@ -144,22 +209,15 @@ class MockLocationService : Service() {
 
     private fun push(): Boolean {
         val p = point ?: return false
-        val trip = mutableTrip.value
         return try {
-            providers.forEach { name ->
-                locationManager.setTestProviderLocation(name, Location(name).apply {
-                    latitude = p.lat
-                    longitude = p.lng
-                    accuracy = 5f
-                    altitude = 0.0
-                    if (trip != null) {
-                        speed = if (trip.moving) trip.speedKmh / 3.6f else 0f
-                        bearing = trip.bearing
-                    }
-                    time = System.currentTimeMillis()
-                    elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
-                })
+            try {
+                send(p)
+            } catch (e: IllegalArgumentException) {
+                // Sistem melepas provider: pasang lagi, jangan kembali ke GPS asli diam-diam.
+                providers = addProviders()
+                send(p)
             }
+            playServices.push(location("fused", p), mutableTrip.value?.speedKmh ?: 0)
             true
         } catch (e: SecurityException) {
             fail("Mock location permission was removed")
@@ -168,6 +226,33 @@ class MockLocationService : Service() {
             fail("Mock location was stopped by the system")
             false
         }
+    }
+
+    /** Baca balik dari Android: semua provider harus memberi titik palsu yang sekarang. */
+    @SuppressLint("MissingPermission") // tanpa izin lokasi, cukup percaya pengiriman yang berhasil
+    private fun androidConfirmed(): Boolean {
+        val p = point ?: return false
+        if (!hasLocationPermission(this)) return true
+        return providers.all { name ->
+            // Null atau error berarti belum bisa dibaca, misalnya saat Lokasi HP dimatikan.
+            val read = runCatching { locationManager.getLastKnownLocation(name) }.getOrNull() ?: return@all false
+            matches(GeoPoint(read.latitude, read.longitude), LocationCompat.isMock(read), p, mutableTrip.value?.speedKmh ?: 0)
+        }
+    }
+
+    private fun send(p: GeoPoint) = providers.forEach { locationManager.setTestProviderLocation(it, location(it, p)) }
+
+    private fun location(provider: String, p: GeoPoint) = Location(provider).apply {
+        latitude = p.lat
+        longitude = p.lng
+        accuracy = 5f
+        altitude = 0.0
+        mutableTrip.value?.let { trip ->
+            speed = if (trip.moving) trip.speedKmh / 3.6f else 0f
+            bearing = trip.bearing
+        }
+        time = System.currentTimeMillis()
+        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
     }
 
     private fun notification(p: GeoPoint?) = NotificationCompat.Builder(this, CHANNEL).run {
@@ -189,16 +274,24 @@ class MockLocationService : Service() {
     companion object {
         private const val CHANNEL = "fake_gps"
         private const val NOTIFICATION_ID = 1
+        private const val STOPPED_CHANNEL = "fake_gps_stopped"
+        private const val STOPPED_ID = 2
         private const val INTERVAL_MS = 1000L
         private const val WAKE_MS = 30_000L
         private const val ACTION_STOP = "stop"
         private const val ACTION_ROUTE = "route"
+        private const val ACTION_REFRESH = "refresh"
         private const val EXTRA_POINT = "point"
 
         private val mutableActive = MutableStateFlow<GeoPoint?>(null)
 
         /** Lokasi palsu yang sedang aktif, atau null kalau mati. */
         val active: StateFlow<GeoPoint?> = mutableActive
+
+        private val mutableStatus = MutableStateFlow(MockStatus.OFF)
+
+        /** Hasil pengecekan apakah lokasi palsunya benar-benar terbaca. */
+        val status: StateFlow<MockStatus> = mutableStatus
 
         private val mutableTrip = MutableStateFlow<Trip?>(null)
 
@@ -223,7 +316,30 @@ class MockLocationService : Service() {
         fun setPaused(paused: Boolean) = mutableTrip.update { it?.copy(paused = paused) }
 
         fun stop(context: Context) {
+            PointStore(context).running = false
             context.stopService(Intent(context, MockLocationService::class.java))
+        }
+
+        /**
+         * Service yang dihidupkan ulang di latar belakang tidak mendapat tipe location.
+         * Dipanggil saat Tenere tampil di layar, karena saat itulah Android mengizinkannya.
+         */
+        fun refresh(context: Context) {
+            if (active.value == null) return
+            runCatching { context.startService(Intent(context, MockLocationService::class.java).setAction(ACTION_REFRESH)) }
+        }
+
+        /** Lanjutkan kalau tadinya menyala tetapi prosesnya mati; kalau tidak, bersihkan sisanya. */
+        fun restore(context: Context) {
+            if (active.value != null) return
+            val store = PointStore(context)
+            val last = store.last
+            if (store.running && last != null && isAllowed(context)) {
+                runCatching { start(context, last) }
+            } else {
+                store.running = false
+                cleanUp(context)
+            }
         }
 
         /**
@@ -234,6 +350,7 @@ class MockLocationService : Service() {
             if (active.value != null || !isAllowed(context)) return
             val manager = context.getSystemService(LocationManager::class.java)
             providerNames().forEach { runCatching { manager.removeTestProvider(it) } }
+            PlayServicesMock(context.applicationContext).stop()
         }
 
         private fun providerNames(): List<String> = buildList {
@@ -259,6 +376,6 @@ class MockLocationService : Service() {
 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) MockLocationService.cleanUp(context)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) MockLocationService.restore(context)
     }
 }

@@ -87,6 +87,16 @@ fun PanelHandle(collapsed: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** Menggantikan Stop selama lokasinya belum dipastikan, supaya ketukan ganda tidak menghentikannya. */
+@Composable
+fun StartingButton(modifier: Modifier) {
+    Button({}, modifier.height(50.dp), enabled = false, shape = CircleShape) {
+        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(10.dp))
+        Text("Starting...", fontSize = 16.sp)
+    }
+}
+
 @Composable
 fun SmallButton(
     label: String,
@@ -187,7 +197,7 @@ fun RoutePlanner(
 }
 
 @Composable
-fun TripControls(trip: Trip, onSpeed: (Int) -> Unit, onPause: (Boolean) -> Unit, onStop: () -> Unit) {
+fun TripControls(trip: Trip, starting: Boolean, onSpeed: (Int) -> Unit, onPause: (Boolean) -> Unit, onStop: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(tripStatus(trip), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         LinearProgressIndicator({ (trip.traveled / trip.route.length).toFloat() }, Modifier.fillMaxWidth())
@@ -198,6 +208,10 @@ fun TripControls(trip: Trip, onSpeed: (Int) -> Unit, onPause: (Boolean) -> Unit,
         )
         if (!trip.arrived) SpeedSlider(trip.speedKmh, onSpeed)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (starting) {
+                StartingButton(Modifier.weight(1f))
+                return@Row
+            }
             val button = Modifier.weight(1f).height(50.dp)
             if (!trip.arrived) {
                 Button({ onPause(!trip.paused) }, button, shape = CircleShape) {

@@ -18,11 +18,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        MockLocationService.cleanUp(this)
+        MockLocationService.restore(this)
         volumeControlStream = AudioManager.STREAM_MUSIC // tombol volume mengatur bunyi scan
         setContent {
             TenereTheme { App() }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        MockLocationService.refresh(this)
     }
 }
 

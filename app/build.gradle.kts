@@ -46,5 +46,8 @@ dependencies {
     // Peta tanpa API key; gambar peta dari OpenFreeMap (data OpenStreetMap).
     implementation("org.maplibre.gl:android-sdk:11.13.5")
 
+    // Mode mock resmi untuk aplikasi yang membaca lokasi lewat Google Play Services.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
     testImplementation("junit:junit:4.13.2")
 }
