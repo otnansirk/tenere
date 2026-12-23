@@ -57,7 +57,8 @@ jobs:
           base64 -d <<< "$KEYSTORE_BASE64" > "$TENERE_KEYSTORE"
           ./gradlew assembleRelease --no-daemon --console=plain
           mkdir dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/Tenere-$TENERE_VERSION.apk"
+          # Nama tetap: tombol di landing page memakai releases/latest/download/Tenere.apk.
+          cp app/build/outputs/apk/release/app-release.apk dist/Tenere.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs dist/*.apk
           cd dist && sha256sum *.apk > SHA256SUMS.txt
 
@@ -66,4 +67,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --title "Tenere $TENERE_VERSION" \
-            --generate-notes --notes "Download **Tenere-$TENERE_VERSION.apk** below and open it on your phone. Requires Android 8.0 or newer on a 64-bit ARM device."
+            --generate-notes --notes "Download **Tenere.apk** below and open it on your phone. Requires Android 8.0 or newer on a 64-bit ARM device."
