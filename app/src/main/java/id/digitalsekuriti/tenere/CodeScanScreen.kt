@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,10 +37,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +62,7 @@ fun CodeScanScreen() {
     var history by remember { mutableStateOf(store.load()) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var results by remember { mutableStateOf(emptyList<ScanItem>()) }
+    var finding by remember { mutableStateOf<Finding?>(null) }
 
     if (showHistory) {
         BackHandler { showHistory = false }
@@ -71,7 +75,8 @@ fun CodeScanScreen() {
     } else {
         CameraPermission {
             Scanner(
-                paused = results.isNotEmpty(),
+                paused = results.isNotEmpty() || finding != null,
+                onFinding = { finding = it },
                 onHistory = { showHistory = true },
                 onScan = { items ->
                     results = items
@@ -82,6 +87,7 @@ fun CodeScanScreen() {
         }
     }
     if (results.isNotEmpty()) ResultSheet(results, onDismiss = { results = emptyList() })
+    finding?.let { FindingSheet(it, onDismiss = { finding = null }) }
 }
 
 @Composable
@@ -126,7 +132,12 @@ private fun CameraPermission(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanItem>) -> Unit) {
+private fun Scanner(
+    paused: Boolean,
+    onFinding: (Finding) -> Unit,
+    onHistory: () -> Unit,
+    onScan: (List<ScanItem>) -> Unit,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val isPaused by rememberUpdatedState(paused)
@@ -138,11 +149,14 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
     DisposableEffect(sound) { onDispose { sound.release() } }
     var tracks by remember { mutableStateOf(emptyList<BoxTrack>()) }
     var numbers by remember { mutableStateOf(emptyMap<String, Int>()) }
+    var listed by remember { mutableStateOf(emptySet<String>()) } // kotak yang ada di daftar hasil
+
+    var textMode by rememberSaveable { mutableStateOf(false) }
+    var chips by remember { mutableStateOf(emptyList<Chip>()) }
+    var textTracks by remember { mutableStateOf(emptyList<TextTrack>()) }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
     DisposableEffect(owner) {
-        val scanner = BarcodeScanning.getClient()
-        val lock = ScanLock()
-        val executor = ContextCompat.getMainExecutor(context)
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
         // Default 640x480 terlalu kasar untuk barcode kecil atau agak jauh.
         controller.imageAnalysisResolutionSelector = ResolutionSelector.Builder()
@@ -150,47 +164,95 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
                 ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
             )
             .build()
-        controller.setImageAnalysisAnalyzer(
-            executor,
-            MlKitAnalyzer(listOf(scanner), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { analysis ->
-                val now = SystemClock.elapsedRealtime()
-                val seen = analysis.getValue(scanner).orEmpty().mapNotNull { code ->
-                    val value = code.rawValue?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                    val corners = code.cornerPoints?.map { Offset(it.x.toFloat(), it.y.toFloat()) }.orEmpty()
-                    SeenCode(value, formatName(code.format), corners)
-                }
-                tracks = tracks.merge(seen, now)
-                val codes = tracks.visibleCodes()
-                val ready = lock.update(codes.mapTo(mutableSetOf()) { it.id }, now, enabled = !isPaused)
-                val found = codes.filter { it.id in ready }
-                // Saat hasil terbuka, nomor dibekukan supaya tetap cocok dengan daftarnya.
-                if (found.isNotEmpty()) {
-                    numbers = numbersFor(found.map { it.id })
-                    sound.beep()
-                    val time = System.currentTimeMillis()
-                    scanCallback(found.map { ScanItem(it.value, it.format, time) })
-                } else if (!isPaused) {
-                    numbers = numbersFor(codes.map { it.id })
-                }
-            },
-        )
         controller.bindToLifecycle(owner)
+        onDispose { controller.unbind() }
+    }
+
+    val lock by rememberUpdatedState(remember(textMode) { ScanLock() })
+    DisposableEffect(Unit) {
+        val scanner = BarcodeScanning.getClient()
+        val executor = ContextCompat.getMainExecutor(context)
+        val codes = MlKitAnalyzer(listOf(scanner), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { analysis ->
+            if (textMode) return@MlKitAnalyzer
+            val now = SystemClock.elapsedRealtime()
+            val seen = analysis.getValue(scanner).orEmpty().mapNotNull { code ->
+                val value = code.rawValue?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val corners = code.cornerPoints?.map { Offset(it.x.toFloat(), it.y.toFloat()) }.orEmpty()
+                SeenCode(value, formatName(code.format), corners)
+            }
+            tracks = tracks.merge(seen, now)
+            val visible = tracks.inOrder()
+            val ready = lock.update(
+                visible.mapTo(mutableSetOf()) { it.code.id }, now, enabled = !isPaused,
+                confirmed = visible.filter { it.lastSeen > it.firstSeen }.mapTo(mutableSetOf()) { it.code.id },
+            )
+            val found = visible.filter { it.code.id in ready }
+            // Saat hasil terbuka, kotak dan nomornya dibekukan supaya tetap cocok dengan daftarnya.
+            if (found.isNotEmpty()) {
+                listed = found.mapTo(mutableSetOf()) { it.key }
+                numbers = numbersFor(found.map { it.key })
+                sound.beep()
+                val time = System.currentTimeMillis()
+                scanCallback(found.map { ScanItem(it.code.value, it.code.format, time) })
+            } else if (!isPaused) {
+                numbers = numbersFor(visible.map { it.key })
+            }
+        }
+        fun area() = textCorners(viewSize.width.toFloat(), viewSize.height.toFloat())
+        val dev = context.packageName.endsWith(".dev")
+        val clock = ReadingClock()
+        val texts = TextReader(
+            executor,
+            log = dev,
+            area = { if (isPaused || viewSize == IntSize.Zero) null else area() },
+        ) { seen ->
+            if (!textMode || isPaused) return@TextReader
+            val now = clock.tick(SystemClock.elapsedRealtime())
+            val middle = area().let { (it[0] + it[2]) / 2f }
+            textTracks = textTracks.follow(seen, now)
+            val near = textTracks.filter { it.box.visible }
+                .sortedBy { ((it.box.code.corners[0] + it.box.code.corners[2]) / 2f - middle).getDistance() }
+            chips = chips.updated(near.mapNotNull { it.sure }, now, textTracks)
+            // Bingkai langsung meluncur sejak bacaan pertama; tombolnya menunggu sampai isinya pasti.
+            val before = tracks.filter { it.visible }.mapTo(mutableSetOf()) { it.key }
+            tracks = textTracks.boxesFor(chips)
+            if (dev) {
+                val after = tracks.filter { it.visible }.mapTo(mutableSetOf()) { it.key }
+                if (after != before) Log.i("TenereText", "boxes=${after.size} +${(after - before).size} -${(before - after).size} chips=${chips.size}")
+            }
+        }
+        controller.setImageAnalysisAnalyzer(executor, ScanAnalyzer(codes, texts) { textMode })
         onDispose {
             controller.clearImageAnalysisAnalyzer()
-            controller.unbind()
             scanner.close()
+            texts.close()
         }
     }
 
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewSize = it }) {
         AndroidView(
             factory = { PreviewView(it).apply { this.controller = controller } },
             modifier = Modifier.fillMaxSize(),
         )
-        DetectionOverlay(tracks, numbers)
+        if (textMode) DetectionOverlay(tracks, emptyMap(), ::textCorners, TextMotion)
+        else DetectionOverlay(if (paused) tracks.filter { it.key in listed } else tracks, numbers)
+        Surface(
+            Modifier.align(Alignment.TopCenter).padding(top = 16.dp).width(220.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) { Segments(listOf("Code", "Text"), if (textMode) 1 else 0) {
+            if (textMode != (it == 1)) {
+                textMode = it == 1
+                tracks = emptyList()
+                textTracks = emptyList()
+                chips = emptyList()
+                numbers = emptyMap()
+            }
+        } }
         AnimatedVisibility(
-            visible = tracks.isEmpty(),
-            modifier = Modifier.align(Alignment.TopCenter).padding(24.dp),
+            visible = tracks.isEmpty() && chips.isEmpty(),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 24.dp, end = 24.dp),
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
@@ -198,7 +260,15 @@ private fun Scanner(paused: Boolean, onHistory: () -> Unit, onScan: (List<ScanIt
                 shape = CircleShape,
                 color = Color.Black.copy(alpha = 0.6f),
                 contentColor = Color.White,
-            ) { Text("Point the camera at a QR code or barcode", Modifier.padding(16.dp, 8.dp), fontSize = 14.sp) }
+            ) {
+                Text(
+                    if (textMode) "Point at an account name, phone, email or website" else "Point the camera at a QR code or barcode",
+                    Modifier.padding(16.dp, 8.dp), fontSize = 14.sp, textAlign = TextAlign.Center,
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 100.dp, start = 24.dp, end = 24.dp)) {
+            FindingChips(chips, onFinding)
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(24.dp),

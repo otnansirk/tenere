@@ -27,7 +27,7 @@ const val BOX_FADE_MS = 200L
 
 /** Satu kode yang terbaca; [corners] dalam koordinat layar. */
 data class SeenCode(val value: String, val format: String, val corners: List<Offset>) {
-    /** Dua stiker dengan isi yang sama dianggap satu kode. */
+    /** Sama untuk semua stiker dengan isi yang sama; kotaknya dibedakan oleh [BoxTrack.key]. */
     val id: String get() = "$format|$value"
 }
 
@@ -39,23 +39,37 @@ data class BoxTrack(
     val visible: Boolean = true,
 )
 
-/** Kode unik yang sedang terlihat, urut dari yang pertama terdeteksi supaya nomornya stabil. */
-fun List<BoxTrack>.visibleCodes(): List<SeenCode> =
-    filter { it.visible }.sortedWith(compareBy({ it.firstSeen }, { it.key })).map { it.code }.distinctBy { it.id }
+/** Kotak yang sedang terlihat, urut dari yang pertama terdeteksi supaya nomornya stabil. */
+fun List<BoxTrack>.inOrder(): List<BoxTrack> =
+    filter { it.visible }.sortedWith(compareBy({ it.firstSeen }, { it.key }))
 
-/** Nomor hanya dipakai kalau ada lebih dari satu kode. */
-fun numbersFor(ids: List<String>): Map<String, Int> =
-    if (ids.size < 2) emptyMap() else ids.withIndex().associate { (i, id) -> id to i + 1 }
+fun SeenCode.middle(): Offset = (corners[0] + corners[2]) / 2f
+
+private fun SeenCode.covers(other: SeenCode): Boolean =
+    (middle() - other.middle()).getDistance() < (corners[2] - corners[0]).getDistance() / 4
+
+/** Tiap kotak mendapat nomor sendiri, juga kalau isinya kembar. Satu kode saja tidak perlu nomor. */
+fun numbersFor(keys: List<String>): Map<String, Int> =
+    if (keys.size < 2) emptyMap() else keys.withIndex().associate { (i, key) -> key to i + 1 }
 
 /** Gabungkan hasil frame baru dengan kotak lama, supaya frame yang meleset tidak membuat kedip. */
 fun List<BoxTrack>.merge(seen: List<SeenCode>, now: Long): List<BoxTrack> {
-    val old = associateBy { it.key }
-    val count = mutableMapOf<String, Int>()
-    val fresh = seen.filter { it.corners.size == 4 }.map { code ->
-        val n = count.merge(code.id, 1, Int::plus)
-        val key = "${code.id}|$n"
-        val corners = old[key]?.let { alignCorners(it.code.corners, code.corners) } ?: code.corners
-        BoxTrack(key, code.copy(corners = corners), old[key]?.firstSeen ?: now, now)
+    val fresh = seen.filter { it.corners.size == 4 }.groupBy { it.id }.flatMap { (id, all) ->
+        // Satu kode kadang dilaporkan dua kali di tempat yang sama; cukup satu kotak.
+        val codes = all.fold(emptyList<SeenCode>()) { kept, code -> if (kept.any { it.covers(code) }) kept else kept + code }
+        // Beberapa stiker berisi sama dipasangkan ke kotak lamanya menurut letak, bukan urutan bacaan.
+        val old = filter { it.code.id == id }
+        val matched = mutableMapOf<SeenCode, BoxTrack>()
+        codes.flatMap { code -> old.map { code to it } }
+            .sortedBy { (code, track) -> (code.middle() - track.code.middle()).getDistance() }
+            .forEach { (code, track) -> if (code !in matched && track !in matched.values) matched[code] = track }
+        val used = old.mapTo(mutableSetOf()) { it.key }
+        codes.map { code ->
+            val track = matched[code]
+            val key = track?.key ?: generateSequence(1) { it + 1 }.map { "$id|$it" }.first { it !in used }.also { used += it }
+            val corners = track?.let { alignCorners(it.code.corners, code.corners) } ?: code.corners
+            BoxTrack(key, code.copy(corners = corners), track?.firstSeen ?: now, now)
+        }
     }
     val keys = fresh.mapTo(mutableSetOf()) { it.key }
     val kept = filter { it.key !in keys && now - it.lastSeen <= BOX_HOLD_MS + BOX_FADE_MS }
@@ -79,6 +93,14 @@ fun homeCorners(width: Float, height: Float): List<Offset> {
     return listOf(Offset(x - half, y - half), Offset(x + half, y - half), Offset(x + half, y + half), Offset(x - half, y + half))
 }
 
+/** Daerah baca untuk teks: lebar dan pendek, supaya tulisan di sekitarnya tidak ikut terbaca. */
+fun textCorners(width: Float, height: Float): List<Offset> {
+    val x = width * 0.06f
+    val top = height * 0.32f
+    val bottom = height * 0.56f
+    return listOf(Offset(x, top), Offset(width - x, top), Offset(width - x, bottom), Offset(x, bottom))
+}
+
 /** Lebarkan kotak sejauh [by] di tiap sisi, supaya bingkai tidak menutupi kodenya. */
 fun List<Offset>.outset(by: Float): List<Offset> = indices.map { i ->
     val p = this[i]
@@ -93,17 +115,26 @@ private fun direction(from: Offset, to: Offset): Offset {
 
 private val FrameColors = listOf(Color(0xFF4285F4), Color(0xFFEA4335), Color(0xFFFBBC04), Color(0xFF34A853))
 
+val CodeMotion: AnimationSpec<Offset> = spring(dampingRatio = 0.75f, stiffness = 300f)
+/** Letak teks datang lebih jarang; gerak yang lebih lembut menyambung jedanya tanpa tersendat. */
+val TextMotion: AnimationSpec<Offset> = spring(dampingRatio = 0.9f, stiffness = 140f)
+
 /**
  * Bingkai warna-warni yang menunggu di tengah lalu meluncur ke kode yang terbaca.
  * Kode kedua dan seterusnya mendapat bingkai sendiri yang keluar dari bingkai utama.
  */
 @Composable
-fun DetectionOverlay(tracks: List<BoxTrack>, numbers: Map<String, Int>) {
+fun DetectionOverlay(
+    tracks: List<BoxTrack>,
+    numbers: Map<String, Int>,
+    idle: (Float, Float) -> List<Offset> = ::homeCorners,
+    motion: AnimationSpec<Offset> = CodeMotion,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val home = remember(constraints) { homeCorners(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) }
+        val home = remember(constraints, idle) { idle(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) }
         val pad = with(LocalDensity.current) { 12.dp.toPx() }
         val lead = tracks.lead()
-        val leadCorners = animatedCorners(lead?.code?.corners?.outset(pad) ?: home) { home }
+        val leadCorners = animatedCorners(lead?.code?.corners?.outset(pad) ?: home, motion) { home }
         val locked by animateFloatAsState(if (lead != null) 1f else 0f, tween(250), label = "locked")
         val appear = remember { Animatable(0f) }
         LaunchedEffect(Unit) { appear.animateTo(1f, tween(350)) }
@@ -114,14 +145,14 @@ fun DetectionOverlay(tracks: List<BoxTrack>, numbers: Map<String, Int>) {
             )
             Frame(leadCorners, { locked }, { appear.value }, { breath + (1f - appear.value) * 0.25f }, null)
         } else {
-            Frame(leadCorners, { locked }, { appear.value }, { 1f }, numbers[lead.code.id])
+            Frame(leadCorners, { locked }, { appear.value }, { 1f }, numbers[lead.key])
         }
         // Saat tidak ada kode lagi, hanya bingkai utama yang tersisa dan kembali ke tengah.
         if (lead != null) tracks.filter { it.key != lead.key }.forEach { track ->
             key(track.key) {
-                val corners = animatedCorners(track.code.corners.outset(pad)) { leadCorners.map { it.value } }
+                val corners = animatedCorners(track.code.corners.outset(pad), motion) { leadCorners.map { it.value } }
                 val alpha by animateFloatAsState(if (track.visible) 1f else 0f, tween(BOX_FADE_MS.toInt()), label = "alpha")
-                Frame(corners, { 1f }, { alpha }, { 1f }, numbers[track.code.id])
+                Frame(corners, { 1f }, { alpha }, { 1f }, numbers[track.key])
             }
         }
     }
@@ -129,12 +160,12 @@ fun DetectionOverlay(tracks: List<BoxTrack>, numbers: Map<String, Int>) {
 
 /** Sudut yang bergerak halus ke [target], dimulai dari [start] saat pertama tampil. */
 @Composable
-private fun animatedCorners(target: List<Offset>, start: () -> List<Offset>): List<State<Offset>> {
+private fun animatedCorners(target: List<Offset>, motion: AnimationSpec<Offset>, start: () -> List<Offset>): List<State<Offset>> {
     val first = remember { Snapshot.withoutReadObservation(start) }
     var goal by remember { mutableStateOf(first) }
     LaunchedEffect(target) { goal = alignCorners(goal, target) }
     return List(4) {
-        animateOffsetAsState(goal[it], spring(dampingRatio = 0.75f, stiffness = 300f), label = "corner")
+        animateOffsetAsState(goal[it], motion, label = "corner")
     }
 }
 

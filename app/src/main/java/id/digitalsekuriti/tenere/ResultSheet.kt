@@ -195,7 +195,7 @@ private fun openWifiSettings(context: Context, wifi: Wifi) {
     toast(context, "Choose ${wifi.ssid}" + if (wifi.password.isNotEmpty()) " and paste the password" else "")
 }
 
-private fun saveContact(context: Context, c: Contact) {
+internal fun saveContact(context: Context, c: Contact) {
     val intent = Intent(Intent.ACTION_INSERT).setType(ContactsContract.RawContacts.CONTENT_TYPE)
         .putExtra(Insert.NAME, c.name)
     fun put(key: String, value: String?) { if (!value.isNullOrBlank()) intent.putExtra(key, value) }
@@ -217,7 +217,7 @@ private fun saveContact(context: Context, c: Contact) {
     start(context, intent, "No contacts app found")
 }
 
-private fun copy(context: Context, text: String, sensitive: Boolean = false) {
+internal fun copy(context: Context, text: String, sensitive: Boolean = false) {
     val clip = ClipData.newPlainText("Scan result", text)
     if (sensitive) {
         // Android 13+ menyamarkan isi ini di pratinjau clipboard.
@@ -232,10 +232,10 @@ private fun share(context: Context, text: String) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-private fun open(context: Context, url: String) =
+internal fun open(context: Context, url: String) =
     start(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE), "No browser found")
 
-private fun start(context: Context, intent: Intent, error: String) {
+internal fun start(context: Context, intent: Intent, error: String) {
     runCatching { context.startActivity(intent) }.onFailure { toast(context, error) }
 }
 

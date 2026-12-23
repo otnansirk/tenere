@@ -36,8 +36,16 @@ class ScanLock(
     private val firstSeen = mutableMapOf<String, Long>()
     private val reported = mutableMapOf<String, Long>() // id -> terakhir terlihat
 
-    /** Panggil tiap frame. Mengembalikan semua kode yang siap, atau kosong bila belum waktunya. */
-    fun update(visible: Set<String>, now: Long, enabled: Boolean = true): Set<String> {
+    /**
+     * Panggil tiap frame. Mengembalikan semua kode yang siap, atau kosong bila belum waktunya.
+     * Kode [confirmed] (sudah terbaca lebih dari sekali) ikut dibawa walau belum genap [holdMs].
+     */
+    fun update(
+        visible: Set<String>,
+        now: Long,
+        enabled: Boolean = true,
+        confirmed: Set<String> = emptySet(),
+    ): Set<String> {
         firstSeen.keys.retainAll(visible)
         visible.forEach { firstSeen.getOrPut(it) { now } }
         reported.keys.filter { it in visible }.forEach { reported[it] = now }
@@ -49,6 +57,7 @@ class ScanLock(
         if (unreported.isEmpty()) return emptySet()
         val waitedEnough = unreported.any { now - firstSeen.getValue(it) >= maxWaitMs }
         if (ready.size < visible.size && !waitedEnough) return emptySet()
+        ready += visible.filter { it in confirmed }
         ready.forEach { reported[it] = now }
         return ready
     }

@@ -73,6 +73,8 @@ dependencies {
     implementation("androidx.camera:camera-mlkit-vision:1.4.1")
     // Model disertakan di APK, jadi scan bisa offline tanpa Google Play Services.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Pembaca teks huruf Latin, juga disertakan di APK.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     // UI scanner disediakan Google Play Services, jadi APK tetap kecil.
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")

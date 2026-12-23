@@ -65,4 +65,13 @@ class ScanLogicTest {
         assertEquals(none, lock.update(setOf("a"), 700, enabled = false))
         assertEquals(setOf("a"), lock.update(setOf("a"), 800))
     }
+
+    @Test fun codesReadMoreThanOnceJoinTheFirstResult() {
+        val lock = ScanLock()
+        lock.update(setOf("a"), 0)
+        // "b" baru muncul di akhir masa tunggu: ikut kalau sudah pasti, dan tidak memicu hasil kedua.
+        lock.update(setOf("a", "b"), 1400)
+        assertEquals(setOf("a", "b"), lock.update(setOf("a", "b"), 1500, confirmed = setOf("a", "b")))
+        assertEquals(emptySet<String>(), lock.update(setOf("a", "b"), 2200, confirmed = setOf("a", "b")))
+    }
 }

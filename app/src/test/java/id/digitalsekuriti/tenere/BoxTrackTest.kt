@@ -7,6 +7,7 @@ import org.junit.Test
 class BoxTrackTest {
     private val square = listOf(Offset(0f, 0f), Offset(10f, 0f), Offset(10f, 10f), Offset(0f, 10f))
     private val code = SeenCode("a", "QR Code", square)
+    private fun SeenCode.at(x: Float) = copy(corners = square.map { it + Offset(x, 0f) })
 
     @Test fun missedFramesKeepBoxThenFadeThenRemove() {
         val start = emptyList<BoxTrack>().merge(listOf(code), 0)
@@ -23,21 +24,30 @@ class BoxTrackTest {
     }
 
     @Test fun identicalCodesGetSeparateBoxes() {
-        assertEquals(2, emptyList<BoxTrack>().merge(listOf(code, code), 0).map { it.key }.toSet().size)
+        assertEquals(2, emptyList<BoxTrack>().merge(listOf(code, code.at(50f)), 0).map { it.key }.toSet().size)
+    }
+
+    @Test fun oneCodeReportedTwiceGetsOneBox() {
+        assertEquals(1, emptyList<BoxTrack>().merge(listOf(code, code.at(1f)), 0).size)
+    }
+
+    @Test fun identicalCodesGetTheirOwnNumbersAndKeepTheirPlaces() {
+        val start = emptyList<BoxTrack>().merge(listOf(code, code.at(50f)), 0)
+        assertEquals(listOf(1, 2), numbersFor(start.inOrder().map { it.key }).values.toList())
+        fun places(list: List<BoxTrack>) = list.associate { it.key to it.code.corners[0].x }
+        assertEquals(places(start), places(start.merge(listOf(code.at(50f), code), 30)))
+        // Yang terlewat satu frame tetap di tempatnya, tidak diambil alih kembarannya.
+        assertEquals(places(start), places(start.merge(listOf(code.at(50f)), 30)))
     }
 
     @Test fun numbersAreStableAndOnlyUsedForSeveralCodes() {
         val other = code.copy(value = "0")
         val first = emptyList<BoxTrack>().merge(listOf(code), 0)
-        assertTrue(numbersFor(first.visibleCodes().map { it.id }).isEmpty())
+        assertTrue(numbersFor(first.inOrder().map { it.key }).isEmpty())
         val both = first.merge(listOf(other, code), 30)
-        assertEquals(mapOf(code.id to 1, other.id to 2), numbersFor(both.visibleCodes().map { it.id }))
+        assertEquals(mapOf("${code.id}|1" to 1, "${other.id}|1" to 2), numbersFor(both.inOrder().map { it.key }))
         val missed = both.merge(listOf(other), 60)
-        assertEquals(both.visibleCodes().map { it.id }, missed.visibleCodes().map { it.id })
-    }
-
-    @Test fun identicalCodesAreListedOnce() {
-        assertEquals(1, emptyList<BoxTrack>().merge(listOf(code, code), 0).visibleCodes().size)
+        assertEquals(both.inOrder().map { it.key }, missed.inOrder().map { it.key })
     }
 
     @Test
