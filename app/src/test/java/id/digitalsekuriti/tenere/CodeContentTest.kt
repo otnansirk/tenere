@@ -47,7 +47,7 @@ class CodeContentTest {
     }
 
     @Test fun qrisPayment() {
-        assertEquals(0x29B1, crc16("123456789")) // nilai uji standar CRC-16/CCITT-FALSE
+        assertEquals(0x29B1, crc16("123456789")) // standard check value for CRC-16/CCITT-FALSE
         assertEquals(Payment(true, "WARUNG CONTOH", "JAKARTA", null, "ID1234567890123", true), parseContent(qris()))
         assertEquals("IDR 25,000", (parseContent(qris("25000")) as Payment).amount)
         assertFalse((parseContent(qris().replace("WARUNG", "WARONG")) as Payment).checksumOk)

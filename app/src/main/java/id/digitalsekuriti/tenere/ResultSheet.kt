@@ -38,7 +38,7 @@ fun ResultSheet(items: List<ScanItem>, onDismiss: () -> Unit) {
     val several = items.size > 1
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        // Kotak bernomor di kamera tetap terlihat jelas saat daftar terbuka.
+        // Keeps the numbered boxes on the camera clearly visible while the list is open.
         scrimColor = if (several) Color.Transparent else BottomSheetDefaults.ScrimColor,
     ) {
         Column(
@@ -117,23 +117,23 @@ private fun ResultItem(item: ScanItem, number: Int?) {
         if (link != null) Text("This link goes to: ${link.host}", color = MaterialTheme.colorScheme.primary)
         if (showRaw) Detail("Raw content", item.value, sensitive = content is Wifi)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ActionBar {
+            if (content !is PlainText) {
+                ActionIcon(R.drawable.ic_raw, if (showRaw) "Hide raw" else "Show raw") { showRaw = !showRaw }
+            }
+            ActionIcon(R.drawable.ic_share, "Share") { share(context, item.value) }
+            if (link != null) ActionIcon(R.drawable.ic_open, "Open", primary = true) { open(context, link.url) }
             when (content) {
                 is Wifi -> ConnectButton(content)
                 is Contact -> ActionIcon(R.drawable.ic_contact, "Save contact", primary = true) { saveContact(context, content) }
                 is PlainText -> ActionIcon(R.drawable.ic_copy, "Copy", primary = link == null) { copy(context, item.value) }
                 is Payment -> {}
             }
-            if (link != null) ActionIcon(R.drawable.ic_open, "Open", primary = true) { open(context, link.url) }
-            ActionIcon(R.drawable.ic_share, "Share") { share(context, item.value) }
-            if (content !is PlainText) {
-                ActionIcon(R.drawable.ic_raw, if (showRaw) "Hide raw" else "Show raw") { showRaw = !showRaw }
-            }
         }
     }
 }
 
-/** Satu baris label dan isi; tidak tampil kalau isinya kosong. */
+/** One row with a label and a value; hidden when the value is empty. */
 @Composable
 private fun Detail(label: String, value: String, copyable: Boolean = true, sensitive: Boolean = false) {
     if (value.isBlank()) return
@@ -174,7 +174,7 @@ private fun ConnectButton(wifi: Wifi) {
     }
 }
 
-/** Dialog sistem untuk menyimpan jaringan. Melempar exception kalau jenis keamanannya tidak didukung. */
+/** System dialog for saving a network. Throws if the security type is not supported. */
 @RequiresApi(Build.VERSION_CODES.R)
 private fun addNetworkIntent(wifi: Wifi): Intent {
     val network = WifiNetworkSuggestion.Builder().setSsid(wifi.ssid).setIsHiddenSsid(wifi.hidden)
@@ -188,7 +188,7 @@ private fun addNetworkIntent(wifi: Wifi): Intent {
         .putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(network.build()))
 }
 
-/** Untuk Android 10 ke bawah atau jaringan yang tidak didukung dialog sistem. */
+/** For Android 10 and older, or networks the system dialog does not support. */
 private fun openWifiSettings(context: Context, wifi: Wifi) {
     if (wifi.password.isNotEmpty()) copy(context, wifi.password, sensitive = true)
     start(context, Intent(Settings.ACTION_WIFI_SETTINGS), "Could not open Wi-Fi settings")
@@ -220,7 +220,7 @@ internal fun saveContact(context: Context, c: Contact) {
 internal fun copy(context: Context, text: String, sensitive: Boolean = false) {
     val clip = ClipData.newPlainText("Scan result", text)
     if (sensitive) {
-        // Android 13+ menyamarkan isi ini di pratinjau clipboard.
+        // Android 13+ hides this content in the clipboard preview.
         clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)

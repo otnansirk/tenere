@@ -22,8 +22,8 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * Satu analyzer untuk kedua mode. Mengganti analyzer di CameraX memulai ulang kamera,
- * jadi yang diganti hanya tujuannya.
+ * One analyzer for both modes. Swapping analyzers in CameraX restarts the camera,
+ * so only the target behind it changes.
  */
 class ScanAnalyzer(
     private val code: ImageAnalysis.Analyzer,
@@ -40,8 +40,8 @@ class ScanAnalyzer(
 }
 
 /**
- * Membaca teks hanya di dalam bingkai: bagian itu dipotong dan ditegakkan dulu, sehingga
- * jauh lebih ringan daripada membaca seluruh gambar kamera. Pembacaan berjalan di luar main thread.
+ * Reads text only inside the frame: that part is cropped and straightened first, which is
+ * much lighter than reading the whole camera image. Reading runs off the main thread.
  */
 class TextReader(
     private val main: Executor,
@@ -51,10 +51,10 @@ class TextReader(
 ) {
     var sensorToView: Matrix? = null
     private val worker = Executors.newSingleThreadExecutor()
-    private var recognizer: TextRecognizer? = null // hanya disentuh oleh worker
+    private var recognizer: TextRecognizer? = null // only touched by the worker
     @Volatile private var closed = false
 
-    /** Dipanggil di main thread. [image] ditutup setelah selesai, jadi frame berikutnya menunggu. */
+    /** Called on the main thread. [image] is closed when done, so the next frame waits. */
     fun analyze(image: ImageProxy) {
         val toView = sensorToView?.let { Matrix(it) }
         val frame = area()
@@ -82,11 +82,11 @@ class TextReader(
         if (!image.imageInfo.sensorToBufferTransformMatrix.invert(bufferToView)) return null
         bufferToView.postConcat(sensorToView)
 
-        // Sedikit lebih lebar dari bingkai, supaya teks yang terpotong di tepi bisa dikenali lalu dibuang.
+        // Slightly wider than the frame, so text cut off at the edge can be recognized and dropped.
         val margin = (frame[2].y - frame[0].y) * 0.15f
         val left = frame[0].x - margin
         val top = frame[0].y - margin
-        val scale = 1f / bufferToView.mapRadius(1f) // satu piksel hasil = satu piksel kamera
+        val scale = 1f / bufferToView.mapRadius(1f) // one output pixel = one camera pixel
         val width = ((frame[2].x + margin - left) * scale).roundToInt()
         val height = ((frame[2].y + margin - top) * scale).roundToInt()
         if (width < 32 || height < 32) return null
@@ -112,7 +112,7 @@ class TextReader(
         return found
     }
 
-    /** Temuan yang seluruhnya terbaca dan titik tengahnya di dalam [frame], beserta letaknya di layar. */
+    /** Findings that were read completely and are centered inside [frame], with their screen position. */
     private fun locate(text: Text, frame: List<Offset>, toView: (Float, Float) -> Offset): List<Pair<SeenCode, Finding>> {
         fun corners(points: Array<android.graphics.Point>?) =
             points?.takeIf { it.size == 4 }?.map { toView(it.x.toFloat(), it.y.toFloat()) }
@@ -121,7 +121,7 @@ class TextReader(
         val lines = source.map { (line, corners) -> TextLine(line.text, corners) }
         val margin = (frame[2].y - frame[0].y) * 0.13f
         return findAll(lines).mapNotNull { (index, range, finding) ->
-            // Ambil hanya kata yang memuat temuan, bukan seluruh baris.
+            // Take only the words that hold the finding, not the whole line.
             var from = 0
             val words = source[index].first.elements.filter { word ->
                 val at = lines[index].text.indexOf(word.text, from)
@@ -133,7 +133,7 @@ class TextReader(
             else listOf(words.first()[0], words.last()[1], words.last()[2], words.first()[3])
             val middle = (box[0] + box[2]) / 2f
             val inside = middle.x in frame[0].x..frame[2].x && middle.y in frame[0].y..frame[2].y
-            // Menempel di tepi potongan berarti kemungkinan besar ada huruf yang tidak ikut terbaca.
+            // Touching the edge of the crop most likely means some letters are missing.
             val whole = box.all { it.x > frame[0].x - margin && it.x < frame[2].x + margin }
             if (inside && whole) SeenCode(finding.value.lowercase(), finding.kind.name, box) to finding else null
         }

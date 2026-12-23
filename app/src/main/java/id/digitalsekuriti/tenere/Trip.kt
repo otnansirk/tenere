@@ -7,7 +7,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Jarak dalam meter. */
+/** Distance in meters. */
 fun GeoPoint.distanceTo(o: GeoPoint): Double {
     val dLat = Math.toRadians(o.lat - lat)
     val dLng = Math.toRadians(o.lng - lng)
@@ -15,7 +15,7 @@ fun GeoPoint.distanceTo(o: GeoPoint): Double {
     return 2 * 6_371_000 * asin(sqrt(h.coerceIn(0.0, 1.0)))
 }
 
-/** Arah 0-360 derajat, 0 = utara. */
+/** Bearing 0-360 degrees, 0 = north. */
 fun GeoPoint.bearingTo(o: GeoPoint): Float {
     val a = Math.toRadians(lat)
     val b = Math.toRadians(o.lat)
@@ -24,17 +24,17 @@ fun GeoPoint.bearingTo(o: GeoPoint): Float {
     return ((degrees + 360) % 360).toFloat()
 }
 
-/** Jalur hasil pencarian rute, minimal dua titik yang berbeda. */
+/** The path found by route search, with at least two different points. */
 class Route(val points: List<GeoPoint>) {
     private val reached = points.zipWithNext { a, b -> a.distanceTo(b) }.runningFold(0.0, Double::plus)
     val length: Double get() = reached.last()
 
-    /** Posisi dan arah setelah menempuh [meters] dari awal. */
+    /** Position and bearing after [meters] from the start. */
     fun at(meters: Double): Pair<GeoPoint, Float> {
         val d = meters.coerceIn(0.0, length)
         val found = reached.binarySearch(d).let { if (it >= 0) it else -it - 2 }
         var i = found.coerceIn(0, points.size - 2)
-        while (i > 0 && reached[i + 1] == reached[i]) i-- // lewati titik ganda di ujung
+        while (i > 0 && reached[i + 1] == reached[i]) i-- // skip duplicate points at the end
         val a = points[i]
         val b = points[i + 1]
         val part = reached[i + 1] - reached[i]
@@ -43,7 +43,7 @@ class Route(val points: List<GeoPoint>) {
     }
 }
 
-/** Perjalanan yang sedang disimulasikan. */
+/** The trip being simulated. */
 data class Trip(
     val route: Route,
     val speedKmh: Int,
@@ -61,7 +61,7 @@ data class Trip(
         if (!moving) return this
         val step = speedKmh / 3.6 * seconds
         if (!backAndForth) return copy(traveled = (traveled + step).coerceAtMost(route.length))
-        // Bolak-balik: anggap jalur sepanjang 2x, lalu lipat separuh keduanya.
+        // Round trip: treat the path as twice as long, then fold the second half back.
         val lap = route.length * 2
         val position = ((if (forward) traveled else lap - traveled) + step) % lap
         return if (position <= route.length) copy(traveled = position, forward = true)

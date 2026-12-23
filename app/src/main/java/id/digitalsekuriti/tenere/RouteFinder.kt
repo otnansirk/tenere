@@ -17,8 +17,8 @@ enum class TravelMode(val label: String, val server: String, val speedKmh: Int) 
 class NoRouteException : Exception()
 
 /**
- * Rute dari server OSRM milik FOSSGIS (data OpenStreetMap). Aturannya: maksimal satu
- * permintaan per detik, user agent yang jelas, dan sumbernya ditampilkan di aplikasi.
+ * Routes from the FOSSGIS OSRM server (OpenStreetMap data). Its rules: at most one
+ * request per second, a clear user agent, and the source credited in the app.
  */
 suspend fun findRoute(points: List<GeoPoint>, mode: TravelMode): Route = withContext(Dispatchers.IO) {
     val path = points.joinToString(";") { String.format(Locale.ROOT, "%.6f,%.6f", it.lng, it.lat) }
@@ -30,7 +30,7 @@ suspend fun findRoute(points: List<GeoPoint>, mode: TravelMode): Route = withCon
         connection.connectTimeout = 15_000
         connection.readTimeout = 20_000
         connection.setRequestProperty("User-Agent", "Tenere-Android/1.0")
-        // OSRM menjawab 400 dengan kode "NoRoute" atau "NoSegment" kalau tidak ada jalan.
+        // OSRM answers 400 with code "NoRoute" or "NoSegment" when there is no road.
         if (connection.responseCode == 400) throw NoRouteException()
         if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })

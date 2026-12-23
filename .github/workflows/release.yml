@@ -1,5 +1,5 @@
-# Push tag seperti v1.2.3 -> test, build, tanda tangani, lalu terbitkan APK di GitHub Releases.
-# Secrets yang dibutuhkan: TENERE_KEYSTORE_BASE64 dan TENERE_KEYSTORE_PASSWORD.
+# Pushing a tag such as v1.2.3 -> test, build, sign, then publish the APK on GitHub Releases.
+# Required secrets: TENERE_KEYSTORE_BASE64 and TENERE_KEYSTORE_PASSWORD.
 name: Release
 
 on:
@@ -29,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Di awal, supaya secret yang salah ketahuan dalam hitungan detik.
+      # Runs first, so a wrong secret shows up within seconds.
       - name: Check signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.TENERE_KEYSTORE_BASE64 }}
@@ -57,7 +57,7 @@ jobs:
           base64 -d <<< "$KEYSTORE_BASE64" > "$TENERE_KEYSTORE"
           ./gradlew assembleRelease --no-daemon --console=plain
           mkdir dist
-          # Nama tetap: tombol di landing page memakai releases/latest/download/Tenere.apk.
+          # Fixed name: the landing page button uses releases/latest/download/Tenere.apk.
           cp app/build/outputs/apk/release/app-release.apk dist/Tenere.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs dist/*.apk
           cd dist && sha256sum *.apk > SHA256SUMS.txt

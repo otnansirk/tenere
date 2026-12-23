@@ -95,7 +95,7 @@ fun GpsScreen() {
         favoriteStore.save(items)
     }
 
-    // Pengaturan bisa berubah saat pengguna kembali dari Developer Options.
+    // Settings may have changed when the user returns from Developer options.
     LifecycleResumeEffect(Unit) {
         allowed = MockLocationService.isAllowed(context)
         locationOn = isLocationOn(context)
@@ -110,8 +110,8 @@ fun GpsScreen() {
         }
     }
 
-    // Tanpa izin ini Fake GPS tetap jalan, tetapi aplikasi yang memakai Play Services
-    // (termasuk browser) bisa tetap membaca lokasi asli.
+    // Fake GPS works without this permission, but apps that use Play services
+    // (including browsers) may still read the real location.
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (!hasLocationPermission(context)) {
@@ -135,7 +135,7 @@ fun GpsScreen() {
         }
         if (missing.isEmpty()) {
             action()
-            // Tanpa ini Android menolak menghidupkan lagi Fake GPS setelah dimatikan HP.
+            // Without this, Android refuses to restart Fake GPS after the phone has killed it.
             if (batteryLimited) allowBackground(context)
             return
         }
@@ -174,7 +174,7 @@ fun GpsScreen() {
         finding = true
         scope.launch {
             val result = runCatching { findRoute(plan.stops, plan.mode) }
-            delay(1000) // batas server: satu permintaan per detik
+            delay(1000) // server limit: one request per second
             finding = false
             result.onSuccess { route ->
                 plan = plan.copy(route = route)
@@ -193,7 +193,7 @@ fun GpsScreen() {
         if (it.values.any { granted -> granted }) findMe()
         else toast(context, "Allow location for Tenere in Settings to use this button")
     }
-    /** Saat Fake GPS menyala, lokasi HP saat ini adalah titik palsunya. */
+    /** While Fake GPS is on, the phone's current location is the mock point. */
     fun locate() {
         val fake = active
         when {
@@ -209,7 +209,7 @@ fun GpsScreen() {
             if (trip == null || !routeMode) Icon(
                 painterResource(R.drawable.ic_pin),
                 contentDescription = null,
-                // Ujung pin (22/24 dari tinggi ikon) tepat di tengah peta.
+                // The tip of the pin (22/24 of the icon height) sits exactly at the map center.
                 modifier = Modifier.align(Alignment.Center).offset(y = (-18).dp).size(44.dp),
                 tint = MaterialTheme.colorScheme.error,
             )
@@ -414,7 +414,7 @@ fun GpsScreen() {
 
 private val PARTLY_ON = Color(0xFFFF9F0A)
 
-/** Berputar selama lokasinya belum dipastikan; hijau hanya kalau sudah terbaca benar. */
+/** Spins until the location is confirmed; green only when it was read back correctly. */
 @Composable
 private fun StatusDot(status: MockStatus) {
     if (status == MockStatus.STARTING) {
@@ -453,7 +453,7 @@ private fun PointMap(
                 ready.addOnCameraMoveListener { moves++ }
                 ready.addOnCameraIdleListener {
                     ready.cameraPosition.target?.let { t ->
-                        // Dibulatkan 6 desimal supaya sama dengan yang disimpan dan ditampilkan.
+                        // Rounded to 6 decimals to match what is saved and shown.
                         t.wrap().let { p -> parsePoint(GeoPoint(p.latitude, p.longitude).toString()) }?.let(onCenter)
                     }
                 }
@@ -474,7 +474,7 @@ private fun PointMap(
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             )
-            style.addLayerBelow(layer, "name_waterway") // di atas jalan, di bawah tulisan
+            style.addLayerBelow(layer, "name_waterway") // above roads, below labels
             line = source
         }
     }
@@ -511,7 +511,7 @@ private fun PointMap(
         AndroidView({ view }, Modifier.fillMaxSize())
         val ready = map
         if (ready != null) {
-            // [moves] dibaca saat menghitung posisi, supaya ikut diperbarui ketika peta bergerak.
+            // [moves] is read while computing positions, so they update when the map moves.
             fun Modifier.onMap(point: GeoPoint, size: Dp) = offset {
                 moves
                 val p = ready.projection.toScreenLocation(LatLng(point.lat, point.lng))
@@ -519,7 +519,7 @@ private fun PointMap(
                 IntOffset((p.x - half).roundToInt(), (p.y - half).roundToInt())
             }.size(size)
             stops.forEachIndexed { i, stop -> Box(Modifier.onMap(stop, 24.dp)) { StopBadge(stopLetter(i)) } }
-            // Titik biru: lokasi palsu yang sedang aktif.
+            // Blue dot: the active mock location.
             if (active != null) {
                 Box(
                     Modifier.onMap(active, 18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
@@ -632,7 +632,7 @@ private fun SetupSheet(onDismiss: () -> Unit) {
     }
 }
 
-@Suppress("DEPRECATION") // versi baru (API 33) memakai callback; di sini sudah di thread latar
+@Suppress("DEPRECATION") // the newer version (API 33) uses a callback; this already runs on a background thread
 private fun geocode(context: Context, query: String): List<Pair<String, GeoPoint>> =
     Geocoder(context).getFromLocationName(query, 5).orEmpty().map {
         (it.getAddressLine(0) ?: it.featureName ?: query) to GeoPoint(it.latitude, it.longitude)
@@ -644,7 +644,7 @@ private fun isLocationOn(context: Context): Boolean =
 private fun isBatteryLimited(context: Context): Boolean =
     !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
-@SuppressLint("BatteryLife") // fungsi utamanya memang harus terus berjalan sampai pengguna menekan Stop
+@SuppressLint("BatteryLife") // its main job is to keep running until the user taps Stop
 private fun allowBackground(context: Context) {
     val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", context.packageName, null))
     runCatching { context.startActivity(request) }

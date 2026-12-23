@@ -56,7 +56,7 @@ fun DocumentScreen() {
 
     suspend fun reload() { documents = withContext(Dispatchers.IO) { store.list() } }
 
-    /** Kerjakan operasi file di latar belakang, lalu muat ulang daftar. */
+    /** Runs a file operation in the background, then reloads the list. */
     fun work(error: String, action: () -> Boolean) {
         busy = true
         scope.launch {
@@ -279,7 +279,7 @@ private fun shareFiles(context: Context, files: List<File>, type: String) {
         Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     }
     send.setType(type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    // ClipData membuat izin baca berlaku untuk semua file, termasuk pratinjau di menu share.
+    // ClipData extends the read permission to every file, including the share menu preview.
     send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     context.startActivity(Intent.createChooser(send, null))
 }

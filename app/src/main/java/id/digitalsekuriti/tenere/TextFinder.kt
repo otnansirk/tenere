@@ -3,7 +3,7 @@ package id.digitalsekuriti.tenere
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 
-/** Media sosial yang didukung; [hints] adalah kata petunjuk yang biasa ditulis di dekat nama akun. */
+/** Supported social networks; [hints] are words people usually write near an account name. */
 enum class Social(val label: String, private val base: String, vararg val hints: String) {
     INSTAGRAM("Instagram", "https://www.instagram.com/", "instagram", "insta", "ig"),
     TIKTOK("TikTok", "https://www.tiktok.com/@", "tiktok", "tik tok", "tt"),
@@ -13,7 +13,7 @@ enum class Social(val label: String, private val base: String, vararg val hints:
     YOUTUBE("YouTube", "https://www.youtube.com/@", "youtube", "yt"),
     TELEGRAM("Telegram", "https://t.me/", "telegram", "tele", "tg");
 
-    /** Di Facebook orang sering menulis nama halaman, bukan nama akun, jadi yang berspasi dicari. */
+    /** On Facebook people often write the page name, not the username, so names with spaces are searched. */
     fun url(name: String, encode: (String) -> String = Uri::encode): String {
         val clean = name.trim().removePrefix("@")
         return if (this == FACEBOOK && ' ' in clean) "https://www.facebook.com/search/top?q=" + encode(clean)
@@ -23,7 +23,7 @@ enum class Social(val label: String, private val base: String, vararg val hints:
 
 enum class FindingKind { ACCOUNT, PHONE, EMAIL, WEBSITE }
 
-/** Teks yang bisa ditindaklanjuti. [socials] berurutan dari petunjuk yang paling dekat. */
+/** Text the user can act on. [socials] are ordered by the closest hint. */
 data class Finding(
     val kind: FindingKind,
     val value: String,
@@ -46,7 +46,7 @@ data class Finding(
         }
 }
 
-/** Satu baris hasil pembacaan kamera; [corners] mulai dari kiri atas teks, searah jarum jam. */
+/** One line read by the camera; [corners] run clockwise from the top left of the text. */
 data class TextLine(val text: String, val corners: List<Offset>) {
     val center: Offset get() = corners.fold(Offset.Zero) { sum, c -> sum + c } / corners.size.toFloat()
     val height: Float get() = (corners[3] - corners[0]).getDistance()
@@ -54,8 +54,8 @@ data class TextLine(val text: String, val corners: List<Offset>) {
 
 data class LineFinding(val line: Int, val range: IntRange, val finding: Finding)
 
-// Regex Android (ICU) membaca "[:" ... ":]" sebagai kelas POSIX dan bisa crash, padahal di JVM lolos.
-// Jadi jangan memulai kelas karakter dengan titik dua.
+// Android's regex engine (ICU) reads "[:" ... ":]" as a POSIX class and can crash, while the JVM accepts it.
+// So never start a character class with a colon.
 private const val BEFORE = """(?<![A-Za-z0-9@_.])"""
 private const val NAME = """[A-Za-z0-9_](?:[A-Za-z0-9_.]{0,28}[A-Za-z0-9_])"""
 private val I = RegexOption.IGNORE_CASE
@@ -86,12 +86,12 @@ private val Phone = Regex("""(?<![A-Za-z0-9.,])(?:\+ ?\d|0|62(?=[ -]?8))[\d ().-
 
 private fun hintsIn(text: String): List<Social> = Hint.findAll(text).mapNotNull { m ->
     val word = m.groupValues[1].lowercase()
-    // "x" terlalu umum (misalnya "2 x 500 ml"), jadi hanya dihitung kalau diikuti titik dua atau berdiri sendiri.
+    // "x" is too common (as in "2 x 500 ml"), so it only counts when followed by a colon or standing alone.
     val counts = word != "x" || text.trim().length == 1 || text.substring(m.range.last + 1).trimStart().startsWith(":")
     Words[word]?.takeIf { counts }
 }.distinct().toList()
 
-/** Nomor yang masuk akal sebagai telepon, dalam bentuk 08xx atau +kode negara. Lainnya null. */
+/** A plausible phone number, as 08xx or +country code. Null for anything else. */
 fun phoneOrNull(raw: String): String? {
     val digits = raw.filter { it.isDigit() }
     val international = raw.trimStart().startsWith("+")
@@ -104,17 +104,17 @@ fun phoneOrNull(raw: String): String? {
     }
 }
 
-/** Alamat WhatsApp memakai kode negara tanpa tanda tambah. */
+/** WhatsApp links use the country code without the plus sign. */
 fun whatsAppUrl(phone: String): String {
     val digits = phone.filter { it.isDigit() }
     return "https://wa.me/" + if (digits.startsWith("0")) "62" + digits.drop(1) else digits
 }
 
-/** Cari dalam satu baris. Petunjuk di antara temuan sebelumnya dan temuan ini paling diutamakan. */
+/** Searches one line. Hints between the previous finding and this one come first. */
 fun findInLine(line: String): List<Pair<IntRange, Finding>> {
     val found = mutableListOf<Pair<IntRange, Finding>>()
     var rest = line
-    // Bagian yang sudah dikenali ditutup, supaya tidak dibaca lagi oleh pola berikutnya.
+    // Recognized parts are masked so that later patterns do not read them again.
     fun scan(pattern: Regex, make: (MatchResult) -> Pair<IntRange, Finding>?) {
         pattern.findAll(rest).toList().forEach { m ->
             val item = make(m) ?: return@forEach
@@ -132,7 +132,7 @@ fun findInLine(line: String): List<Pair<IntRange, Finding>> {
     scan(AtName) { m -> m.range to Finding(FindingKind.ACCOUNT, m.groupValues[1]) }
     scan(FacebookName) { m ->
         val group = m.groups[1]!!
-        // Berhenti sebelum petunjuk lain di baris yang sama, misalnya "FB: Kopi Senja IG: kopi".
+        // Stop before another hint on the same line, for example "FB: Kopi Senja IG: kopi".
         val end = listOfNotNull(Hint.find(group.value)?.range?.first, WhatsApp.find(group.value)?.range?.first).minOrNull()
         val name = (if (end != null) group.value.take(end) else group.value).trimEnd(' ', '.', '-')
         if (name.count { it.isLetter() } < 3) null
@@ -141,7 +141,7 @@ fun findInLine(line: String): List<Pair<IntRange, Finding>> {
     scan(HintedName) { m ->
         val (word, gap, name) = m.destructured
         val marked = ':' in gap || '=' in gap
-        // Tanpa titik dua, "TikTok Shop" bukan akun; "IG kopi_senja" iya.
+        // Without a colon, "TikTok Shop" is not an account, but "IG kopi_senja" is.
         val looksLikeName = name.any { it.isLetter() } && name.lowercase() !in Words && name.lowercase() != "wa" &&
             (marked || (word.lowercase() != "x" && name.any { it == '_' || it == '.' }))
         if (looksLikeName) m.groups[3]!!.range to Finding(FindingKind.ACCOUNT, name, listOfNotNull(Words[word.lowercase()])) else null
@@ -170,7 +170,7 @@ fun findInLine(line: String): List<Pair<IntRange, Finding>> {
 
 fun websiteUrl(text: String): String = if (text.startsWith("http", ignoreCase = true)) text else "https://$text"
 
-/** Cari di semua baris. Akun tanpa petunjuk di barisnya memakai petunjuk dari baris terdekat. */
+/** Searches all lines. Accounts without a hint on their own line use the hint from the nearest line. */
 fun findAll(lines: List<TextLine>): List<LineFinding> = lines.flatMapIndexed { i, line ->
     findInLine(line.text).map { (range, finding) ->
         val near by lazy {
@@ -192,14 +192,14 @@ fun findAll(lines: List<TextLine>): List<LineFinding> = lines.flatMapIndexed { i
 
 private fun TextLine.width(): Float = (corners[1] - corners[0]).getDistance()
 
-/** Pembacaan teks sering meleset satu-dua kali, jadi kotaknya ditahan lebih lama dari barcode. */
+/** Text readings often miss once or twice, so boxes are held longer than for barcodes. */
 const val TEXT_HOLD_MS = 1200L
 private const val ENOUGH_VOTES = 2
 private const val MAX_VOTES = 4
 
 /**
- * Satu teks yang diikuti menurut letaknya, bukan isinya. Salah baca satu huruf jadi tidak
- * memindahkan kotak; isi yang dipakai ([chosen]) baru diganti kalau bacaan lain jelas lebih sering ([votes]).
+ * One text, followed by its position rather than its content, so one misread letter does not
+ * move the box. The content in use ([chosen]) only changes when another reading clearly wins ([votes]).
  */
 data class TextTrack(
     val box: BoxTrack,
@@ -213,12 +213,12 @@ data class TextTrack(
 fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List<TextTrack> {
     val free = toMutableList()
     fun distance(track: TextTrack, code: SeenCode) = (track.box.code.middle() - code.middle()).getDistance()
-    // Yang isinya sama dipasangkan dulu (dari yang terdekat), baru sisanya menurut letak.
+    // Match identical content first (nearest first), then the rest by position.
     val pairs = arrayOfNulls<TextTrack>(seen.size)
     seen.indices.flatMap { i -> filter { seen[i].second.id in it.votes }.map { i to it } }
         .sortedBy { (i, track) -> distance(track, seen[i].first) }
         .forEach { (i, track) -> if (pairs[i] == null && track in free) { pairs[i] = track; free -= track } }
-    // Yang tidak terbaca kali ini ikut bergeser bersama teks lain, supaya kotaknya tidak tertinggal.
+    // Texts missed this time move along with the others, so their boxes do not lag behind.
     val moves = pairs.mapIndexedNotNull { i, old -> old?.let { seen[i].first.middle() - it.box.code.middle() } }
     val shift = if (moves.isEmpty()) Offset.Zero
     else Offset(moves.map { it.x }.sorted()[moves.size / 2], moves.map { it.y }.sorted()[moves.size / 2])
@@ -240,7 +240,7 @@ fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List
         }
         val corners = when {
             old == null -> code.corners
-            // Salah baca sering memotong kata; ukuran kotak yang sudah pasti dipertahankan.
+            // Misreads often cut words short; keep the size of a box that is already certain.
             chosen != null && found.id != chosen -> old.box.code.moved(shift).corners
             else -> old.box.code.corners.steadyTo(code.corners)
         }
@@ -248,7 +248,7 @@ fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List
             BoxTrack(old?.box?.key ?: "${found.id}|$now|$i", code.copy(corners = corners), old?.box?.firstSeen ?: now, now),
             votes,
             (old?.findings.orEmpty() + (found.id to finding))
-                // Yang baru saja kalah masih dibutuhkan sekali untuk mengganti isi tombolnya.
+                // The reading that just lost is needed once more to replace its button's content.
                 .filterKeys { it in votes || it == chosen || it == old?.chosen },
             chosen,
         )
@@ -260,14 +260,14 @@ fun List<TextTrack>.follow(seen: List<Pair<SeenCode, Finding>>, now: Long): List
 }
 
 /**
- * Kotak yang digambar: satu untuk tiap tombol, walau tulisan yang sama ada di beberapa tempat. Selama belum ada, satu teks yang paling dulu
- * terbaca, supaya bingkai langsung bergerak tanpa ikut berkedip mengikuti bacaan yang belum pasti.
+ * The boxes to draw: one per button, even if the same text appears in several places. Until there
+ * is a button, only the text read first, so the frame moves at once without flickering on unsure readings.
  */
 fun List<TextTrack>.boxesFor(chips: List<Chip>): List<BoxTrack> {
     val ids = chips.mapTo(mutableSetOf()) { it.finding.id }
     val picked = filter { it.chosen in ids }.map { it.box }
     if (picked.any { it.visible }) {
-        // Yang paling lama terlihat, supaya kotaknya tidak pindah ke kembarannya.
+        // The one visible the longest, so the box does not jump to its twin.
         val one = filter { it.chosen in ids && it.box.visible }
             .sortedWith(compareBy({ it.box.firstSeen }, { it.box.key })).distinctBy { it.chosen }
         return one.map { it.box } + picked.filter { !it.visible }
@@ -276,8 +276,8 @@ fun List<TextTrack>.boxesFor(chips: List<Chip>): List<BoxTrack> {
 }
 
 /**
- * Waktu yang hanya berjalan selama ada bacaan. Setelah jeda (hasil dibuka, kamera tersendat),
- * kotak yang tadi tampil jadi tidak dianggap sudah lama hilang.
+ * Time that only runs while there are readings. After a pause (results open, camera stall),
+ * boxes that were visible are then not treated as long gone.
  */
 class ReadingClock(private val longestStep: Long = 300) {
     private var last: Long? = null
@@ -294,7 +294,7 @@ private fun SeenCode.height(): Float = (corners[3] - corners[0]).getDistance()
 private fun SeenCode.width(): Float = (corners[1] - corners[0]).getDistance()
 private fun SeenCode.moved(by: Offset) = if (by == Offset.Zero) this else copy(corners = corners.map { it + by })
 
-/** Sebaris dan saling menindih, walau panjang atau jenisnya terbaca berbeda. */
+/** On the same line and overlapping, even if the length or type was read differently. */
 private fun SeenCode.samePlace(other: SeenCode): Boolean {
     val width = width()
     if (width < 1f) return false
@@ -305,7 +305,7 @@ private fun SeenCode.samePlace(other: SeenCode): Boolean {
     return kotlin.math.abs(y) < maxOf(height(), other.height()) * 0.7f && kotlin.math.abs(x) < (width + other.width()) / 2
 }
 
-/** Getaran kecil antar-bacaan diredam; gerakan sungguhan langsung diikuti. */
+/** Dampens small jitter between readings; real movement is followed right away. */
 private fun List<Offset>.steadyTo(new: List<Offset>): List<Offset> {
     val farthest = indices.maxOf { (new[it] - this[it]).getDistance() }
     val height = (new[3] - new[0]).getDistance()
@@ -319,9 +319,9 @@ const val MAX_CHIPS = 3
 data class Chip(val finding: Finding, val lastSeen: Long)
 
 /**
- * Pilihan yang tampil di layar. Urutannya tetap dan yang hilang ditahan sebentar, supaya
- * tombolnya tidak berpindah saat mau diketuk. [seen] berurutan dari yang terdekat ke tengah.
- * [tracks] dipakai untuk mengganti isi tombol di tempatnya kalau bacaannya ternyata keliru.
+ * The choices on screen. Their order is fixed and missing ones are held briefly, so that
+ * buttons do not move just as they are tapped. [seen] is ordered by distance to the center.
+ * [tracks] is used to replace a button's content in place when its reading turns out to be wrong.
  */
 fun List<Chip>.updated(seen: List<Finding>, now: Long, tracks: List<TextTrack> = emptyList()): List<Chip> {
     val byId = seen.associateBy { it.id }

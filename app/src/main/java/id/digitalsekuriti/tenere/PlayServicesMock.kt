@@ -10,11 +10,11 @@ import com.google.android.gms.common.GoogleApiAvailabilityLight
 import com.google.android.gms.location.LocationServices
 
 /**
- * Banyak aplikasi, termasuk browser, membaca lokasi lewat Google Play Services, bukan langsung
- * dari Android. Ini memakai mode mock resminya, dan hasilnya tetap ditandai sebagai mock.
- * Butuh izin lokasi; tanpa izin atau tanpa Play Services, bagian ini dilewati saja.
+ * Many apps, including browsers, read location through Google Play services instead of directly
+ * from Android. This uses its official mock mode, and the result is still marked as mock.
+ * Needs the location permission; without it or without Play services, this part is skipped.
  */
-@SuppressLint("MissingPermission") // sudah dicek lewat hasLocationPermission
+@SuppressLint("MissingPermission") // already checked by hasLocationPermission
 class PlayServicesMock(private val context: Context) {
     private val client by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private val installed by lazy {
@@ -35,7 +35,7 @@ class PlayServicesMock(private val context: Context) {
             else -> PlayState.WAITING
         }
 
-    /** Titik baru dipilih: hasil pengecekan sebelumnya tidak berlaku lagi. */
+    /** A new point was chosen: the previous check no longer applies. */
     fun expectNewPoint() {
         confirmed = false
         pushes = 0
@@ -50,7 +50,7 @@ class PlayServicesMock(private val context: Context) {
             run("start") {
                 client.setMockMode(true)
                     .addOnSuccessListener { ready = true }
-                    .addOnFailureListener { requested = false } // dicoba lagi di kiriman berikutnya
+                    .addOnFailureListener { requested = false } // retried on the next send
             }
         }
         if (ready) run("push") {
@@ -70,7 +70,7 @@ class PlayServicesMock(private val context: Context) {
     private fun readBack() = run("check") {
         client.lastLocation.addOnSuccessListener { read ->
             val expected = target
-            // Null berarti belum bisa dibaca, bukan berarti salah.
+            // Null means it cannot be read yet, not that it is wrong.
             if (read != null && expected != null) {
                 confirmed = matches(GeoPoint(read.latitude, read.longitude), LocationCompat.isMock(read), expected, speedKmh)
             }

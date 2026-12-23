@@ -1,6 +1,7 @@
 package id.digitalsekuriti.tenere
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -41,7 +42,7 @@ private val Light = lightColorScheme(
 fun TenereTheme(content: @Composable () -> Unit) =
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
 
-/** Tombol lingkaran penuh. Area sentuh tetap minimal 48dp walau ukurannya kecil. */
+/** A fully round button. The touch area stays at least 48dp even when the button is small. */
 @Composable
 fun CircleButton(
     @DrawableRes icon: Int,
@@ -61,9 +62,9 @@ fun CircleButton(
     }
 }
 
-/** Ikon lingkaran dengan keterangan kecil di bawahnya. */
+/** A round icon with a small label below it. */
 @Composable
-fun ActionIcon(@DrawableRes icon: Int, label: String, primary: Boolean = false, onClick: () -> Unit) {
+fun ActionIcon(@DrawableRes icon: Int, label: String, primary: Boolean = false, logo: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.width(68.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
@@ -75,11 +76,17 @@ fun ActionIcon(@DrawableRes icon: Int, label: String, primary: Boolean = false, 
             Modifier.size(52.dp).clip(CircleShape).background(if (primary) colors.primary else colors.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(icon), null, Modifier.size(24.dp), if (primary) colors.onPrimary else colors.primary)
+            if (logo) Image(painterResource(icon), null, Modifier.fillMaxSize())
+            else Icon(painterResource(icon), null, Modifier.size(24.dp), if (primary) colors.onPrimary else colors.primary)
         }
         Text(label, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
     }
 }
+
+/** A button row on the right side, within reach of the right thumb. The most used button goes last. */
+@Composable
+fun ActionBar(content: @Composable RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp, Alignment.End), content = content)
 
 @Composable
 fun SheetHeader(title: String, subtitle: String?, onClose: () -> Unit) {
@@ -94,7 +101,7 @@ fun SheetHeader(title: String, subtitle: String?, onClose: () -> Unit) {
     }
 }
 
-/** Kelompok baris bersudut bulat. */
+/** A group of rows with rounded corners. */
 @Composable
 fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
     modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),

@@ -19,7 +19,7 @@ class MockStatusTest {
 
     @Test fun readBackMustBeMockAndNearTheTarget() {
         val target = GeoPoint(-6.2, 106.8)
-        val near = GeoPoint(-6.2005, 106.8) // sekitar 55 m
+        val near = GeoPoint(-6.2005, 106.8) // about 55 m
         assertTrue(matches(target, true, target, 0))
         assertFalse(matches(target, false, target, 0))
         assertFalse(matches(near, true, target, 0))

@@ -5,21 +5,21 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <!-- Simulasi rute tetap bergerak saat layar mati. -->
+    <!-- Route simulation keeps moving while the screen is off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Untuk tombol "lokasi saat ini" dan mode mock Google Play Services. -->
+    <!-- For the "current location" button and the Google Play services mock mode. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Fungsi utama fitur Fake GPS; membuat Tenere muncul di "Select mock location app". -->
+    <!-- The core of the Fake GPS feature; makes Tenere show up in "Select mock location app". -->
     <uses-permission
         android:name="android.permission.ACCESS_MOCK_LOCATION"
         tools:ignore="MockLocation,ProtectedPermissions" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
-    <!-- allowBackup=false: riwayat scan bisa berisi data sensitif, misalnya password WiFi. -->
+    <!-- allowBackup=false: scan history can hold sensitive data, such as Wi-Fi passwords. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -42,7 +42,7 @@
                 android:value="Provides a user-selected mock location until the user stops it" />
         </service>
 
-        <!-- Pembaruan aplikasi mematikan service: lanjutkan, atau kembalikan GPS asli. -->
+        <!-- An app update kills the service: resume it, or restore the real GPS. -->
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TripTest {
-    // Ke utara lalu ke timur, masing-masing sekitar 1112 m
+    // North, then east, about 1112 m each
     private val route = Route(listOf(GeoPoint(0.0, 0.0), GeoPoint(0.01, 0.0), GeoPoint(0.01, 0.01)))
     private val half = route.length / 2
 

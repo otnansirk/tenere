@@ -7,7 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import org.maplibre.android.maps.Style
 
-/** Warna harus sama dengan GROUPS di tools/make_map_style.py. */
+/** Colors must match GROUPS in tools/make_map_style.py. */
 private val POI_COLORS = mapOf(
     "poi_food" to "#d9650b", "poi_shop" to "#2f6fdb", "poi_health" to "#d93a3a", "poi_park" to "#1d8a45",
     "poi_sight" to "#0f8a96", "poi_lodging" to "#c2378a", "poi_transit" to "#3f63b5", "poi_other" to "#667085",

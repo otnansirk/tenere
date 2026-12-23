@@ -4,7 +4,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Satu dokumen = satu folder berisi "<nama>.pdf" dan page_001.jpg, page_002.jpg, dst. */
+/** One document = one folder holding "<name>.pdf" and page_001.jpg, page_002.jpg, and so on. */
 data class ScanDocument(val dir: File, val pdf: File, val pages: List<File>, val time: Long) {
     val name: String get() = pdf.nameWithoutExtension
 }
@@ -15,7 +15,7 @@ class DocumentStore(private val root: File) {
         .mapNotNull(::read)
         .sortedByDescending { it.time }
 
-    /** Ditulis ke folder sementara dulu, jadi dokumen setengah jadi tidak pernah muncul di daftar. */
+    /** Written to a temporary folder first, so half-finished documents never appear in the list. */
     fun save(name: String, time: Long, pdf: (OutputStream) -> Unit, pages: List<(OutputStream) -> Unit>) {
         root.mkdirs()
         root.listFiles().orEmpty().filter { it.name.startsWith(TMP) }.forEach { it.deleteRecursively() }
@@ -49,7 +49,7 @@ class DocumentStore(private val root: File) {
     private companion object { const val TMP = "tmp_" }
 }
 
-/** Nama yang aman dipakai sebagai nama file di semua sistem. */
+/** A name that is safe to use as a file name on any system. */
 fun safeName(name: String): String =
     name.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), " ").replace(Regex("\\s+"), " ")
         .trim(' ', '.').take(60).trim().ifEmpty { "Document" }

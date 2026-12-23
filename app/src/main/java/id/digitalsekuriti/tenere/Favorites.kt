@@ -29,18 +29,18 @@ private const val MAX_NAME = 40
 
 fun cleanName(name: String): String = name.replace(Regex("\\s+"), " ").trim().take(MAX_NAME).trim()
 
-/** Selisih sekitar 1 meter dianggap titik yang sama, karena peta membulatkan posisinya. */
+/** Points about 1 meter apart count as the same, because the map rounds its position. */
 fun List<Favorite>.at(point: GeoPoint): Favorite? =
     firstOrNull { abs(it.point.lat - point.lat) < 0.00001 && abs(it.point.lng - point.lng) < 0.00001 }
 
-/** Terbaru di atas; id dibuat unik walau dua titik disimpan di waktu yang sama. */
+/** Newest first; ids are unique even if two points are saved at the same time. */
 fun List<Favorite>.added(name: String, point: GeoPoint, now: Long): List<Favorite> =
     listOf(Favorite(maxOf(now, (maxOfOrNull { it.id } ?: 0) + 1), cleanName(name), point)) + this
 
 fun List<Favorite>.renamed(id: Long, name: String): List<Favorite> =
     map { if (it.id == id) it.copy(name = cleanName(name)) else it }
 
-/** Lokasi favorit, disimpan lokal di HP saja. */
+/** Favorite places, stored only on this phone. */
 class FavoriteStore(context: Context) {
     private val prefs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
 

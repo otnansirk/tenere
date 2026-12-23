@@ -2,6 +2,7 @@ package id.digitalsekuriti.tenere
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,7 +35,18 @@ private val FindingKind.icon: Int
         FindingKind.WEBSITE -> R.drawable.ic_open
     }
 
-/** Teks yang ditemukan kamera; ketuk untuk melihat pilihannya. */
+private val Social.logo: Int
+    get() = when (this) {
+        Social.INSTAGRAM -> R.drawable.logo_instagram
+        Social.TIKTOK -> R.drawable.logo_tiktok
+        Social.FACEBOOK -> R.drawable.logo_facebook
+        Social.THREADS -> R.drawable.logo_threads
+        Social.X -> R.drawable.logo_x
+        Social.YOUTUBE -> R.drawable.logo_youtube
+        Social.TELEGRAM -> R.drawable.logo_telegram
+    }
+
+/** Text found by the camera; tap it to see the options. */
 @Composable
 fun FindingChips(chips: List<Chip>, onPick: (Finding) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -61,7 +73,7 @@ fun FindingChips(chips: List<Chip>, onPick: (Finding) -> Unit) {
     }
 }
 
-/** Isi bisa diperbaiki dulu, karena huruf seperti l, I, dan 1 mudah tertukar saat dibaca kamera. */
+/** The text can be corrected first, because l, I and 1 are easily mixed up by the camera. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
@@ -103,27 +115,27 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
             )
             when (finding.kind) {
                 FindingKind.ACCOUNT -> {
-                    // Yang sesuai petunjuk di atas dan berwarna; sisanya tetap bisa dipilih.
+                    // Networks matching the hint come first, in color; the others can still be chosen.
                     val others = Social.entries - finding.socials.toSet()
                     if (finding.socials.isNotEmpty()) SocialRows(finding.socials, true) { if (ready) open(context, it.url(value)) }
                     SocialRows(others, false) { if (ready) open(context, it.url(value)) }
-                    Row { ActionIcon(R.drawable.ic_copy, "Copy") { copy(context, value.trim()) } }
+                    ActionBar { ActionIcon(R.drawable.ic_copy, "Copy") { copy(context, value.trim()) } }
                 }
-                FindingKind.PHONE -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FindingKind.PHONE -> ActionBar {
+                    ActionIcon(R.drawable.ic_contact, "Save contact") { if (ready) saveContact(context, Contact("", listOf(value.trim()))) }
                     val call = @Composable {
                         ActionIcon(R.drawable.ic_phone, "Call", primary = !finding.whatsapp) {
                             if (ready) start(context, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", value.trim(), null)), "No phone app found")
                         }
                     }
-                    if (!finding.whatsapp) call()
-                    ActionIcon(R.drawable.ic_chat, "WhatsApp", primary = finding.whatsapp) {
+                    if (finding.whatsapp) call()
+                    ActionIcon(R.drawable.logo_whatsapp, "WhatsApp", logo = true) {
                         if (ready) open(context, whatsAppUrl(value))
                     }
-                    if (finding.whatsapp) call()
-                    ActionIcon(R.drawable.ic_contact, "Save contact") { if (ready) saveContact(context, Contact("", listOf(value.trim()))) }
+                    if (!finding.whatsapp) call()
                     ActionIcon(R.drawable.ic_copy, "Copy") { copy(context, value.trim()) }
                 }
-                FindingKind.EMAIL -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FindingKind.EMAIL -> ActionBar {
                     ActionIcon(R.drawable.ic_mail, "Write", primary = true) {
                         if (ready) start(context, Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", value.trim(), null)), "No email app found")
                     }
@@ -135,7 +147,7 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                         if (link != null) "This link goes to: ${link.host}" else "This is not a valid website address",
                         color = if (link != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ActionBar {
                         if (link != null) ActionIcon(R.drawable.ic_open, "Open", primary = true) { open(context, link.url) }
                         ActionIcon(R.drawable.ic_copy, "Copy") { copy(context, value.trim()) }
                     }
@@ -148,11 +160,21 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
 @Composable
 private fun SocialRows(socials: List<Social>, suggested: Boolean, onPick: (Social) -> Unit) = RowGroup {
     socials.forEachIndexed { i, social ->
-        if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-        ActionRow(
-            R.drawable.ic_open,
-            if (suggested) "Open in ${social.label}" else social.label,
-            if (suggested) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        ) { onPick(social) }
+        if (i > 0) HorizontalDivider(Modifier.padding(start = 58.dp))
+        val color = if (suggested) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(social) }.padding(16.dp, 11.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(painterResource(social.logo), null, Modifier.size(28.dp))
+            Text(
+                if (suggested) "Open in ${social.label}" else social.label,
+                Modifier.weight(1f),
+                color = color,
+                fontSize = 17.sp,
+            )
+            Icon(painterResource(R.drawable.ic_open), null, Modifier.size(22.dp), color)
+        }
     }
 }

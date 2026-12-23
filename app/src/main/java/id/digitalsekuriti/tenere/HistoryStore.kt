@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Riwayat scan, disimpan lokal di HP saja. */
+/** Scan history, stored only on this phone. */
 class HistoryStore(context: Context) {
     private val prefs = context.getSharedPreferences("scan_history", Context.MODE_PRIVATE)
 

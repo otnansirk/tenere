@@ -5,7 +5,7 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-/** Isi kode yang sudah dikenali jenisnya. */
+/** Code content whose type has been recognized. */
 sealed interface CodeContent
 
 data class PlainText(val text: String) : CodeContent
@@ -43,7 +43,7 @@ fun parseContent(raw: String): CodeContent {
     } ?: PlainText(raw)
 }
 
-/** Judul singkat untuk daftar riwayat; password WiFi tidak ikut ditampilkan. */
+/** Short title for the history list; the Wi-Fi password is never shown. */
 fun summary(raw: String): String = when (val c = parseContent(raw)) {
     is Wifi -> "Wi-Fi: ${c.ssid}"
     is Contact -> "Contact: ${c.name}"
@@ -69,7 +69,7 @@ private fun parseWifi(text: String): Wifi? {
 private fun parseMeCard(text: String): Contact? {
     val f = keyedFields(text.substring(7))
     fun one(key: String) = f[key]?.firstOrNull().orEmpty()
-    // Format nama MECARD: "Belakang,Depan"
+    // MECARD name format: "Last,First"
     val name = one("N").split(',').map { it.trim() }.filter { it.isNotEmpty() }.reversed().joinToString(" ")
     return contactOrNull(
         Contact(name, f["TEL"].orEmpty(), f["EMAIL"].orEmpty(), one("ORG"), one("TITLE"), one("ADR"), one("URL"), one("NOTE")),
@@ -78,8 +78,8 @@ private fun parseMeCard(text: String): Contact? {
 
 private fun parseVCard(text: String): Contact? {
     val lines = text
-        .replace(Regex("=\r?\n"), "") // sambungan baris quoted-printable (vCard 2.1)
-        .replace(Regex("\r?\n[ \t]"), "") // sambungan baris biasa
+        .replace(Regex("=\r?\n"), "") // quoted-printable line continuation (vCard 2.1)
+        .replace(Regex("\r?\n[ \t]"), "") // regular line continuation
         .lines()
     val fields = mutableMapOf<String, MutableList<String>>()
     for (line in lines) {
@@ -93,7 +93,7 @@ private fun parseVCard(text: String): Contact? {
     fun one(key: String) = fields[key]?.firstOrNull().orEmpty()
     fun parts(key: String) = splitUnescaped(one(key), ';').map { unescape(it).trim() }
 
-    val n = parts("N") // belakang;depan;tengah;awalan;akhiran
+    val n = parts("N") // last;first;middle;prefix;suffix
     val structured = listOf(3, 1, 2, 0, 4).mapNotNull { n.getOrNull(it) }.filter { it.isNotEmpty() }.joinToString(" ")
     return contactOrNull(
         Contact(
@@ -114,7 +114,7 @@ private fun contactOrNull(c: Contact): Contact? {
     return if (name.isBlank()) null else c.copy(name = name)
 }
 
-/** QR pembayaran EMVCo; QRIS adalah versi Indonesia. */
+/** EMVCo payment QR; QRIS is the Indonesian version. */
 private fun parsePayment(text: String): Payment? {
     val tags = parseTlv(text) ?: return null
     val merchant = tags["59"]?.trim() ?: return null
@@ -145,7 +145,7 @@ private fun formatAmount(amount: BigDecimal, currency: String?): String {
     return "$code " + DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).format(amount)
 }
 
-/** Format: 2 digit tag, 2 digit panjang, lalu isi. Null kalau strukturnya rusak. */
+/** Format: 2-digit tag, 2-digit length, then the value. Null if the structure is broken. */
 private fun parseTlv(text: String): Map<String, String>? {
     val out = mutableMapOf<String, String>()
     var i = 0
@@ -169,7 +169,7 @@ fun crc16(text: String): Int {
     return crc
 }
 
-/** "S:rumah;P:rahasia;;" menjadi map, dengan dukungan karakter escape (\; \: \, \\). */
+/** Turns "S:home;P:secret;;" into a map, with support for escaped characters (\; \: \, \\). */
 private fun keyedFields(text: String): Map<String, List<String>> =
     splitUnescaped(text, ';').filter { ':' in it }
         .groupBy({ it.substringBefore(':').trim().uppercase() }, { unescape(it.substringAfter(':'), newlines = false) })

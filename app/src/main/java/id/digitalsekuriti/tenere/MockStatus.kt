@@ -1,9 +1,9 @@
 package id.digitalsekuriti.tenere
 
-/** Keadaan jalur Google Play Services. */
+/** State of the Google Play services path. */
 enum class PlayState { WAITING, CONFIRMED, NO_PERMISSION, NOT_INSTALLED }
 
-/** Status yang ditampilkan, berdasarkan lokasi yang dibaca balik, bukan sekadar tombol yang ditekan. */
+/** The status shown, based on the location read back, not just on the button that was tapped. */
 enum class MockStatus(val title: String, val detail: String? = null) {
     OFF("Fake GPS is off"),
     STARTING("Starting..."),
@@ -27,6 +27,6 @@ fun mockStatus(androidOk: Boolean, play: PlayState, sinceStartMs: Long): MockSta
     else -> MockStatus.UNCONFIRMED
 }
 
-/** Lokasi yang dibaca balik boleh tertinggal beberapa detik saat rute berjalan. */
+/** The location read back may lag a few seconds behind while a route is running. */
 fun matches(read: GeoPoint, isMock: Boolean, target: GeoPoint, speedKmh: Int): Boolean =
     isMock && read.distanceTo(target) <= 20 + speedKmh / 3.6 * 5

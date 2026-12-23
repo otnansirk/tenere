@@ -15,7 +15,7 @@ class ScanLogicTest {
 
     @Test fun rejectsNonWebContent() {
         listOf("8991234567890", "", "javascript:alert(1)", "intent://x#Intent;end", "tel:123",
-            "WIFI:S:rumah;P:rahasia;;", "https://", "halo dunia").forEach { assertNull(it, webLinkOrNull(it)) }
+            "WIFI:S:home;P:secret;;", "https://", "hello world").forEach { assertNull(it, webLinkOrNull(it)) }
     }
 
     @Test fun historyMovesDuplicateToTopAndIsCapped() {
@@ -48,7 +48,7 @@ class ScanLogicTest {
         lock.update(setOf("a", "b"), 400)
         assertEquals(none, lock.update(setOf("a", "b"), 700))
         assertEquals(setOf("a", "b"), lock.update(setOf("a", "b"), 1000))
-        assertEquals(none, lock.update(setOf("a"), 1100)) // satu hilang: tidak lapor ulang
+        assertEquals(none, lock.update(setOf("a"), 1100)) // one disappeared: do not report again
     }
 
     @Test fun lockDoesNotWaitForeverForUnstableCode() {
@@ -69,7 +69,7 @@ class ScanLogicTest {
     @Test fun codesReadMoreThanOnceJoinTheFirstResult() {
         val lock = ScanLock()
         lock.update(setOf("a"), 0)
-        // "b" baru muncul di akhir masa tunggu: ikut kalau sudah pasti, dan tidak memicu hasil kedua.
+        // "b" appears at the end of the wait: included if confirmed, and does not trigger a second result.
         lock.update(setOf("a", "b"), 1400)
         assertEquals(setOf("a", "b"), lock.update(setOf("a", "b"), 1500, confirmed = setOf("a", "b")))
         assertEquals(emptySet<String>(), lock.update(setOf("a", "b"), 2200, confirmed = setOf("a", "b")))

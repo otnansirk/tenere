@@ -29,22 +29,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 
-/** Titik terakhir yang dipilih, supaya peta dan service bisa melanjutkan. */
+/** The last chosen point, so the map and the service can pick up where they left off. */
 class PointStore(context: Context) {
     private val prefs = context.getSharedPreferences("gps", Context.MODE_PRIVATE)
     var last: GeoPoint?
         get() = prefs.getString("last", null)?.let(::parsePoint)
         set(value) = prefs.edit().putString("last", value?.toString()).apply()
 
-    /** Tetap true sampai pengguna menekan Stop, walau prosesnya dimatikan sistem. */
+    /** Stays true until the user taps Stop, even if the system kills the process. */
     var running: Boolean
         get() = prefs.getBoolean("running", false)
         set(value) = prefs.edit().putBoolean("running", value).apply()
 }
 
 /**
- * Mengirim lokasi lewat fitur resmi Mock Location Android selama service berjalan.
- * Android menandai lokasi ini sebagai mock, jadi aplikasi lain bisa mengetahuinya.
+ * Sends locations through Android's official Mock Location feature while the service runs.
+ * Android marks these locations as mock, so other apps can tell.
  */
 class MockLocationService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -80,7 +80,7 @@ class MockLocationService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SHOW_AGAIN) {
-            // Notifikasi digeser: munculkan lagi supaya pengguna tidak lupa Fake GPS masih menyala.
+            // The notification was swiped away: show it again so the user remembers Fake GPS is still on.
             point?.let { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(it)) }
                 ?: stopSelf()
             return if (point != null) START_STICKY else START_NOT_STICKY
@@ -89,16 +89,16 @@ class MockLocationService : Service() {
             runCatching { showNotification(point) }
             return START_STICKY
         }
-        // Kalau service dihidupkan ulang oleh sistem, rutenya sudah hilang: diam di posisi terakhir.
+        // If the system restarted the service, the route is gone: stay at the last position.
         if (intent?.action != ACTION_ROUTE) mutableTrip.value = null
         val target = mutableTrip.value?.point
             ?: intent?.getStringExtra(EXTRA_POINT)?.let(::parsePoint) ?: PointStore(this).last
-        // Wajib dipanggil segera setelah startForegroundService, juga kalau nanti gagal.
+        // Must be called right after startForegroundService, even if it fails later.
         try {
             showNotification(target)
         } catch (e: IllegalStateException) {
-            // Android 12+: service yang dihidupkan ulang di latar belakang ditolak, kecuali Tenere
-            // bebas dari penghemat baterai. Beri tahu pengguna; status menyala tetap disimpan.
+            // Android 12+: a service restarted in the background is refused unless Tenere is
+            // exempt from battery optimization. Tell the user; the "on" state is kept.
             notifyStopped()
             cleanUp(this)
             stopSelf()
@@ -131,7 +131,7 @@ class MockLocationService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
-        // Kembalikan GPS asli.
+        // Restore the real GPS.
         providers.forEach { runCatching { locationManager.removeTestProvider(it) } }
         playServices.stop()
         mutableStatus.value = MockStatus.OFF
@@ -154,7 +154,7 @@ class MockLocationService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(STOPPED_CHANNEL, "Fake GPS stopped", NotificationManager.IMPORTANCE_HIGH),
         )
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, MainActivity.openGps(this), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, STOPPED_CHANNEL)
             .setSmallIcon(R.drawable.ic_pin)
             .setContentTitle("Your phone stopped Fake GPS")
@@ -169,12 +169,12 @@ class MockLocationService : Service() {
     private fun showNotification(target: GeoPoint?) {
         val base = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && hasLocationPermission(this)) {
-            // Tipe location membuat mock Play Services tetap diizinkan saat Tenere tidak di layar.
+            // The location type keeps the Play services mock allowed while Tenere is off screen.
             val type = base or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             try {
                 return ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), type)
             } catch (e: SecurityException) {
-                // Dihidupkan ulang di latar belakang: tipe location belum boleh dipakai.
+                // Restarted in the background: the location type is not allowed yet.
             }
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(target), base)
@@ -191,19 +191,19 @@ class MockLocationService : Service() {
                 locationManager.setTestProviderEnabled(name, true)
                 true
             } catch (e: IllegalArgumentException) {
-                false // provider ini tidak ada di HP
+                false // this provider does not exist on the phone
             }
         }
     }
 
-    /** Majukan perjalanan sesuai waktu yang benar-benar berlalu. */
+    /** Advances the trip by the time that actually passed. */
     private fun move() {
         val now = SystemClock.elapsedRealtime()
         val seconds = (now - lastTick) / 1000.0
         lastTick = now
         val trip = mutableTrip.updateAndGet { it?.advance(seconds) }
         if (trip?.moving == true) {
-            wakeLock.acquire(WAKE_MS) // diperpanjang tiap detik, lepas sendiri kalau service mati
+            wakeLock.acquire(WAKE_MS) // renewed every second, released on its own if the service dies
         } else if (wakeLock.isHeld) {
             wakeLock.release()
         }
@@ -219,7 +219,7 @@ class MockLocationService : Service() {
             try {
                 send(p)
             } catch (e: IllegalArgumentException) {
-                // Sistem melepas provider: pasang lagi, jangan kembali ke GPS asli diam-diam.
+                // The system dropped the provider: add it again instead of silently returning to the real GPS.
                 providers = addProviders()
                 send(p)
             }
@@ -234,13 +234,13 @@ class MockLocationService : Service() {
         }
     }
 
-    /** Baca balik dari Android: semua provider harus memberi titik palsu yang sekarang. */
-    @SuppressLint("MissingPermission") // tanpa izin lokasi, cukup percaya pengiriman yang berhasil
+    /** Reads back from Android: every provider must return the current mock point. */
+    @SuppressLint("MissingPermission") // without the location permission, just trust that sending succeeded
     private fun androidConfirmed(): Boolean {
         val p = point ?: return false
         if (!hasLocationPermission(this)) return true
         return providers.all { name ->
-            // Null atau error berarti belum bisa dibaca, misalnya saat Lokasi HP dimatikan.
+            // Null or an error means it cannot be read yet, for example while Location is off.
             val read = runCatching { locationManager.getLastKnownLocation(name) }.getOrNull() ?: return@all false
             matches(GeoPoint(read.latitude, read.longitude), LocationCompat.isMock(read), p, mutableTrip.value?.speedKmh ?: 0)
         }
@@ -265,7 +265,7 @@ class MockLocationService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Fake GPS", NotificationManager.IMPORTANCE_LOW),
         )
-        val open = Intent(this@MockLocationService, MainActivity::class.java)
+        val open = MainActivity.openGps(this@MockLocationService)
         val stop = Intent(this@MockLocationService, MockLocationService::class.java).setAction(ACTION_STOP)
         val again = Intent(this@MockLocationService, MockLocationService::class.java).setAction(ACTION_SHOW_AGAIN)
         setDeleteIntent(PendingIntent.getService(this@MockLocationService, 2, again, PendingIntent.FLAG_IMMUTABLE))
@@ -295,17 +295,17 @@ class MockLocationService : Service() {
 
         private val mutableActive = MutableStateFlow<GeoPoint?>(null)
 
-        /** Lokasi palsu yang sedang aktif, atau null kalau mati. */
+        /** The active mock location, or null when off. */
         val active: StateFlow<GeoPoint?> = mutableActive
 
         private val mutableStatus = MutableStateFlow(MockStatus.OFF)
 
-        /** Hasil pengecekan apakah lokasi palsunya benar-benar terbaca. */
+        /** Whether the mock location is really being read back. */
         val status: StateFlow<MockStatus> = mutableStatus
 
         private val mutableTrip = MutableStateFlow<Trip?>(null)
 
-        /** Simulasi rute yang sedang berjalan, atau null kalau diam di satu titik. */
+        /** The route being simulated, or null when staying at one point. */
         val trip: StateFlow<Trip?> = mutableTrip
         val error = MutableStateFlow<String?>(null)
 
@@ -331,15 +331,15 @@ class MockLocationService : Service() {
         }
 
         /**
-         * Service yang dihidupkan ulang di latar belakang tidak mendapat tipe location.
-         * Dipanggil saat Tenere tampil di layar, karena saat itulah Android mengizinkannya.
+         * A service restarted in the background does not get the location type.
+         * Called when Tenere is on screen, because that is when Android allows it.
          */
         fun refresh(context: Context) {
             if (active.value == null) return
             runCatching { context.startService(Intent(context, MockLocationService::class.java).setAction(ACTION_REFRESH)) }
         }
 
-        /** Lanjutkan kalau tadinya menyala tetapi prosesnya mati; kalau tidak, bersihkan sisanya. */
+        /** Resumes if it was on but the process died; otherwise cleans up what is left. */
         fun restore(context: Context) {
             if (active.value != null) return
             val store = PointStore(context)
@@ -353,8 +353,8 @@ class MockLocationService : Service() {
         }
 
         /**
-         * Kembalikan GPS asli kalau lokasi palsu tertinggal di sistem, misalnya setelah
-         * aplikasi dihentikan paksa atau diperbarui tanpa sempat menjalankan onDestroy.
+         * Restores the real GPS if a mock location was left in the system, for example after
+         * the app was force-stopped or updated before onDestroy could run.
          */
         fun cleanUp(context: Context) {
             if (active.value != null || !isAllowed(context)) return
@@ -369,7 +369,7 @@ class MockLocationService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
         }
 
-        /** Apakah Tenere sudah dipilih di Developer Options. */
+        /** Whether Tenere is selected in Developer options. */
         fun isAllowed(context: Context): Boolean {
             val ops = context.getSystemService(AppOpsManager::class.java)
             val op = AppOpsManager.OPSTR_MOCK_LOCATION

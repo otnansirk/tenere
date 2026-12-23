@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 const val MAX_STOPS = 8
 private val SPEEDS = 1f..120f
 
-/** Isian rute sebelum dijalankan. [route] kosong lagi setiap kali titik atau modanya berubah. */
+/** Route input before it starts. [route] is cleared whenever a point or the travel mode changes. */
 data class RoutePlan(
     val stops: List<GeoPoint> = emptyList(),
     val mode: TravelMode = TravelMode.CAR,
@@ -63,7 +63,7 @@ fun tripStatus(trip: Trip): String = when {
     else -> "Moving at ${trip.speedKmh} km/h"
 }
 
-/** Pegangan panel: ketuk, atau geser ke bawah untuk melipat dan ke atas untuk membuka. */
+/** Panel handle: tap it, or drag down to fold and up to open. */
 @Composable
 fun PanelHandle(collapsed: Boolean, onChange: (Boolean) -> Unit) {
     var dragged by remember { mutableFloatStateOf(0f) }
@@ -87,7 +87,7 @@ fun PanelHandle(collapsed: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** Menggantikan Stop selama lokasinya belum dipastikan, supaya ketukan ganda tidak menghentikannya. */
+/** Replaces Stop until the location is confirmed, so a double tap does not stop it. */
 @Composable
 fun StartingButton(modifier: Modifier) {
     Button({}, modifier.height(50.dp), enabled = false, shape = CircleShape) {

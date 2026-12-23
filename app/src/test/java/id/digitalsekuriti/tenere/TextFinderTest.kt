@@ -123,7 +123,7 @@ class TextFinderTest {
         assertEquals(2, chips.size)
     }
 
-    /** Kamera diam di depan delapan akun: sebagian bacaan hilang, terpotong, atau salah huruf. */
+    /** A still camera in front of eight accounts: some readings are missing, cut off or misspelled. */
     @Test fun unsteadyReadingsDoNotMakeBoxesBlink() {
         val random = java.util.Random(7)
         var tracks = emptyList<TextTrack>()
@@ -143,7 +143,7 @@ class TextFinderTest {
             shown = boxes
         }
         assertEquals(3, shown.size)
-        assertTrue("berubah $changes kali dalam 300 bacaan", changes <= 3)
+        assertTrue("changed $changes times in 300 readings", changes <= 3)
     }
 
     @Test fun repeatedTextGetsOneBoxThatStaysPut() {

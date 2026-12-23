@@ -103,7 +103,7 @@ private fun CameraPermission(content: @Composable () -> Unit) {
         granted = it
         denied = !it
     }
-    // Izin bisa berubah lewat Pengaturan.
+    // The permission can change in Settings.
     LifecycleResumeEffect(Unit) {
         granted = check()
         onPauseOrDispose { }
@@ -150,7 +150,7 @@ private fun Scanner(
     DisposableEffect(sound) { onDispose { sound.release() } }
     var tracks by remember { mutableStateOf(emptyList<BoxTrack>()) }
     var numbers by remember { mutableStateOf(emptyMap<String, Int>()) }
-    var listed by remember { mutableStateOf(emptySet<String>()) } // kotak yang ada di daftar hasil
+    var listed by remember { mutableStateOf(emptySet<String>()) } // boxes that are in the result list
 
     var textMode by rememberSaveable { mutableStateOf(false) }
     var chips by remember { mutableStateOf(emptyList<Chip>()) }
@@ -165,7 +165,7 @@ private fun Scanner(
 
     DisposableEffect(owner) {
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
-        // Default 640x480 terlalu kasar untuk barcode kecil atau agak jauh.
+        // The 640x480 default is too coarse for small or distant barcodes.
         controller.imageAnalysisResolutionSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
                 ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER),
@@ -194,7 +194,7 @@ private fun Scanner(
                 confirmed = visible.filter { it.lastSeen > it.firstSeen }.mapTo(mutableSetOf()) { it.code.id },
             )
             val found = visible.filter { it.code.id in ready }
-            // Saat hasil terbuka, kotak dan nomornya dibekukan supaya tetap cocok dengan daftarnya.
+            // While results are open, boxes and numbers are frozen so they keep matching the list.
             if (found.isNotEmpty()) {
                 listed = found.mapTo(mutableSetOf()) { it.key }
                 numbers = numbersFor(found.map { it.key })
@@ -220,7 +220,7 @@ private fun Scanner(
             val near = textTracks.filter { it.box.visible }
                 .sortedBy { ((it.box.code.corners[0] + it.box.code.corners[2]) / 2f - middle).getDistance() }
             chips = chips.updated(near.mapNotNull { it.sure }, now, textTracks)
-            // Bingkai langsung meluncur sejak bacaan pertama; tombolnya menunggu sampai isinya pasti.
+            // The frame moves from the first reading; the button waits until the text is certain.
             val before = tracks.filter { it.visible }.mapTo(mutableSetOf()) { it.key }
             tracks = textTracks.boxesFor(chips)
             if (dev) {
@@ -301,7 +301,7 @@ private fun Scanner(
                 onClick = {
                     muted = !muted
                     sound.muted = muted
-                    sound.beep() // contoh bunyi saat dinyalakan; diam saat mute
+                    sound.beep() // plays a sample when turned on; silent when muted
                 },
                 size = 52.dp,
                 container = glass,

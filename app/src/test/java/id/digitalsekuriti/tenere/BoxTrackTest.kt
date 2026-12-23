@@ -36,7 +36,7 @@ class BoxTrackTest {
         assertEquals(listOf(1, 2), numbersFor(start.inOrder().map { it.key }).values.toList())
         fun places(list: List<BoxTrack>) = list.associate { it.key to it.code.corners[0].x }
         assertEquals(places(start), places(start.merge(listOf(code.at(50f), code), 30)))
-        // Yang terlewat satu frame tetap di tempatnya, tidak diambil alih kembarannya.
+        // A code missed for one frame keeps its place and is not taken over by its twin.
         assertEquals(places(start), places(start.merge(listOf(code.at(50f)), 30)))
     }
 

@@ -21,13 +21,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Kotak tetap tampil selama ini walau kode tidak terbaca di beberapa frame. */
+/** A box stays visible this long even if its code is missed for a few frames. */
 const val BOX_HOLD_MS = 450L
 const val BOX_FADE_MS = 200L
 
-/** Satu kode yang terbaca; [corners] dalam koordinat layar. */
+/** One code that was read; [corners] are in screen coordinates. */
 data class SeenCode(val value: String, val format: String, val corners: List<Offset>) {
-    /** Sama untuk semua stiker dengan isi yang sama; kotaknya dibedakan oleh [BoxTrack.key]. */
+    /** The same for all stickers with the same content; their boxes differ by [BoxTrack.key]. */
     val id: String get() = "$format|$value"
 }
 
@@ -39,7 +39,7 @@ data class BoxTrack(
     val visible: Boolean = true,
 )
 
-/** Kotak yang sedang terlihat, urut dari yang pertama terdeteksi supaya nomornya stabil. */
+/** Visible boxes, ordered by first detection so their numbers stay stable. */
 fun List<BoxTrack>.inOrder(): List<BoxTrack> =
     filter { it.visible }.sortedWith(compareBy({ it.firstSeen }, { it.key }))
 
@@ -48,16 +48,16 @@ fun SeenCode.middle(): Offset = (corners[0] + corners[2]) / 2f
 private fun SeenCode.covers(other: SeenCode): Boolean =
     (middle() - other.middle()).getDistance() < (corners[2] - corners[0]).getDistance() / 4
 
-/** Tiap kotak mendapat nomor sendiri, juga kalau isinya kembar. Satu kode saja tidak perlu nomor. */
+/** Every box gets its own number, even for identical content. A single code needs no number. */
 fun numbersFor(keys: List<String>): Map<String, Int> =
     if (keys.size < 2) emptyMap() else keys.withIndex().associate { (i, key) -> key to i + 1 }
 
-/** Gabungkan hasil frame baru dengan kotak lama, supaya frame yang meleset tidak membuat kedip. */
+/** Merges a new frame into the existing boxes, so missed frames do not cause flicker. */
 fun List<BoxTrack>.merge(seen: List<SeenCode>, now: Long): List<BoxTrack> {
     val fresh = seen.filter { it.corners.size == 4 }.groupBy { it.id }.flatMap { (id, all) ->
-        // Satu kode kadang dilaporkan dua kali di tempat yang sama; cukup satu kotak.
+        // One code is sometimes reported twice in the same place; one box is enough.
         val codes = all.fold(emptyList<SeenCode>()) { kept, code -> if (kept.any { it.covers(code) }) kept else kept + code }
-        // Beberapa stiker berisi sama dipasangkan ke kotak lamanya menurut letak, bukan urutan bacaan.
+        // Stickers with the same content are matched to their old boxes by position, not by reading order.
         val old = filter { it.code.id == id }
         val matched = mutableMapOf<SeenCode, BoxTrack>()
         codes.flatMap { code -> old.map { code to it } }
@@ -77,23 +77,23 @@ fun List<BoxTrack>.merge(seen: List<SeenCode>, now: Long): List<BoxTrack> {
     return fresh + kept
 }
 
-/** Urutan sudut bisa berputar antar-frame; samakan agar kotak tidak terpuntir saat dianimasikan. */
+/** Corner order can rotate between frames; align it so the box does not twist while animating. */
 private fun alignCorners(old: List<Offset>, new: List<Offset>): List<Offset> =
     new.indices.map { shift -> new.indices.map { new[(it + shift) % new.size] } }
         .minByOrNull { c -> c.indices.sumOf { (c[it] - old[it]).getDistanceSquared().toDouble() } } ?: new
 
-/** Kode yang diikuti bingkai utama: yang paling lama terlihat, atau null supaya kembali ke tengah. */
+/** The code followed by the main frame: the one visible the longest, or null to return to the center. */
 fun List<BoxTrack>.lead(): BoxTrack? = filter { it.visible }.minWithOrNull(compareBy({ it.firstSeen }, { it.key }))
 
-/** Bingkai diam di tengah layar; urutan sudut searah jarum jam dari kiri atas. */
+/** The idle frame in the middle of the screen; corners run clockwise from the top left. */
 fun homeCorners(width: Float, height: Float): List<Offset> {
     val half = minOf(width * 0.62f, height * 0.42f) / 2
     val x = width / 2
-    val y = height * 0.46f // sedikit ke atas, menjauhi tombol di bawah
+    val y = height * 0.46f // slightly higher, away from the buttons at the bottom
     return listOf(Offset(x - half, y - half), Offset(x + half, y - half), Offset(x + half, y + half), Offset(x - half, y + half))
 }
 
-/** Daerah baca untuk teks: lebar dan pendek, supaya tulisan di sekitarnya tidak ikut terbaca. */
+/** Reading area for text: wide and short, so surrounding text is left out. */
 fun textCorners(width: Float, height: Float): List<Offset> {
     val x = width * 0.06f
     val top = height * 0.32f
@@ -101,7 +101,7 @@ fun textCorners(width: Float, height: Float): List<Offset> {
     return listOf(Offset(x, top), Offset(width - x, top), Offset(width - x, bottom), Offset(x, bottom))
 }
 
-/** Lebarkan kotak sejauh [by] di tiap sisi, supaya bingkai tidak menutupi kodenya. */
+/** Grows the box by [by] on every side, so the frame does not cover the code. */
 fun List<Offset>.outset(by: Float): List<Offset> = indices.map { i ->
     val p = this[i]
     p + (direction(this[(i + size - 1) % size], p) + direction(this[(i + 1) % size], p)) * by
@@ -116,12 +116,12 @@ private fun direction(from: Offset, to: Offset): Offset {
 private val FrameColors = listOf(Color(0xFF4285F4), Color(0xFFEA4335), Color(0xFFFBBC04), Color(0xFF34A853))
 
 val CodeMotion: AnimationSpec<Offset> = spring(dampingRatio = 0.75f, stiffness = 300f)
-/** Letak teks datang lebih jarang; gerak yang lebih lembut menyambung jedanya tanpa tersendat. */
+/** Text positions arrive less often; softer motion bridges the gaps without stutter. */
 val TextMotion: AnimationSpec<Offset> = spring(dampingRatio = 0.9f, stiffness = 140f)
 
 /**
- * Bingkai warna-warni yang menunggu di tengah lalu meluncur ke kode yang terbaca.
- * Kode kedua dan seterusnya mendapat bingkai sendiri yang keluar dari bingkai utama.
+ * The colorful frame that waits in the middle, then glides to the code that was read.
+ * Every further code gets its own frame, which grows out of the main one.
  */
 @Composable
 fun DetectionOverlay(
@@ -147,7 +147,7 @@ fun DetectionOverlay(
         } else {
             Frame(leadCorners, { locked }, { appear.value }, { 1f }, numbers[lead.key])
         }
-        // Saat tidak ada kode lagi, hanya bingkai utama yang tersisa dan kembali ke tengah.
+        // When no codes are left, only the main frame remains and returns to the center.
         if (lead != null) tracks.filter { it.key != lead.key }.forEach { track ->
             key(track.key) {
                 val corners = animatedCorners(track.code.corners.outset(pad), motion) { leadCorners.map { it.value } }
@@ -158,7 +158,7 @@ fun DetectionOverlay(
     }
 }
 
-/** Sudut yang bergerak halus ke [target], dimulai dari [start] saat pertama tampil. */
+/** Corners that move smoothly to [target], starting from [start] when first shown. */
 @Composable
 private fun animatedCorners(target: List<Offset>, motion: AnimationSpec<Offset>, start: () -> List<Offset>): List<State<Offset>> {
     val first = remember { Snapshot.withoutReadObservation(start) }
@@ -169,7 +169,7 @@ private fun animatedCorners(target: List<Offset>, motion: AnimationSpec<Offset>,
     }
 }
 
-/** [locked] 0 = empat siku terpisah, 1 = siku menyambung mengelilingi kode. */
+/** [locked] 0 = four separate corners, 1 = corners joined around the code. */
 @Composable
 private fun Frame(
     corners: List<State<Offset>>,
@@ -185,7 +185,7 @@ private fun Frame(
         val middle = raw.fold(Offset.Zero) { sum, c -> sum + c } / raw.size.toFloat()
         val points = raw.map { middle + (it - middle) * scale() }
         val width = 5.dp.toPx()
-        // Bayangan tipis dulu, supaya warnanya tetap terbaca di atas kertas putih.
+        // A thin shadow first, so the colors stay readable on white paper.
         for (pass in 0..1) points.forEachIndexed { i, p ->
             val before = points[(i + 3) % 4] - p
             val after = points[(i + 1) % 4] - p
@@ -197,7 +197,7 @@ private fun Frame(
             val a = p + direction(Offset.Zero, before) * radius
             val b = p + direction(Offset.Zero, after) * radius
             path.moveTo(from.x, from.y)
-            // Pada sisi yang sangat pendek, lengkungan bisa lebih panjang dari sikunya.
+            // On very short sides, the curve can be longer than the corner arm.
             if (radius < before.getDistance() * reach) path.lineTo(a.x, a.y)
             path.quadraticTo(p.x, p.y, b.x, b.y)
             if (radius < after.getDistance() * reach) path.lineTo(to.x, to.y)

@@ -1,5 +1,7 @@
 package id.digitalsekuriti.tenere
 
+import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,31 +17,52 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
+    private var gpsRequests by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) follow(intent)
         MockLocationService.restore(this)
-        volumeControlStream = AudioManager.STREAM_MUSIC // tombol volume mengatur bunyi scan
+        volumeControlStream = AudioManager.STREAM_MUSIC // volume buttons control the scan sound
         setContent {
-            TenereTheme { App() }
+            TenereTheme { App(gpsRequests) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    private fun follow(intent: Intent) {
+        if (intent.action == ACTION_OPEN_GPS) gpsRequests++
     }
 
     override fun onResume() {
         super.onResume()
         MockLocationService.refresh(this)
     }
+
+    companion object {
+        private const val ACTION_OPEN_GPS = "id.digitalsekuriti.tenere.OPEN_GPS"
+
+        /** Used by the Fake GPS notifications, because the app starts on Scan. */
+        fun openGps(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .setAction(ACTION_OPEN_GPS).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
 }
 
 private enum class Tab(val label: String, val icon: Int) {
-    GPS("Fake GPS", R.drawable.ic_gps),
+    CODE("Scan", R.drawable.ic_code),
     DOC("Documents", R.drawable.ic_doc),
-    CODE("Scan Code", R.drawable.ic_code),
+    GPS("GPS", R.drawable.ic_gps),
 }
 
 @Composable
-private fun App() {
-    var tab by rememberSaveable { mutableStateOf(Tab.GPS) }
+private fun App(gpsRequests: Int) {
+    var tab by rememberSaveable { mutableStateOf(Tab.CODE) }
+    LaunchedEffect(gpsRequests) { if (gpsRequests > 0) tab = Tab.GPS }
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {

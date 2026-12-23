@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Membuat app/src/main/assets/map_style.json. Jalankan ulang setelah mengubah warna atau ukuran."""
+"""Generates app/src/main/assets/map_style.json. Run it again after changing colors or sizes."""
 import json, pathlib
 
 NAME = ["coalesce", ["get", "name:latin"], ["get", "name"]]
@@ -18,7 +18,7 @@ def add(id, type, source_layer=None, filter=None, paint=None, layout=None, **kw)
     if layout: l["layout"] = layout
     layers.append({**l, **kw})
 
-# --- dasar
+# --- base
 add("background", "background", paint={"background-color": "#f4f5f7"})
 add("wood", "fill", "landcover", isin("class", "wood", "grass", "wetland"), {"fill-color": "#d3f0dc", "fill-opacity": 0.75, "fill-antialias": False})
 add("sand", "fill", "landcover", isin("class", "sand"), {"fill-color": "#f8efd2"})
@@ -35,7 +35,7 @@ add("aero_area", "fill", "aeroway", ["==", ["geometry-type"], "Polygon"], {"fill
 add("aero_line", "line", "aeroway", ["==", ["geometry-type"], "LineString"], {"line-color": "#ffffff", "line-width": zoom(11, 1.5, 16, 24)}, minzoom=10)
 add("building", "fill", "building", None, {"fill-color": "#e4e7ec", "fill-outline-color": "#cfd4db", "fill-opacity": zoom(14.5, 0, 15.5, 1, base=1)}, minzoom=14)
 
-# --- jalan: (id, kelas, warna, tepi, zoom awal, lebar per zoom)
+# --- roads: (id, class, color, casing, start zoom, width per zoom)
 YELLOW, YEDGE, WHITE, WEDGE = "#fbd774", "#e5a82b", "#ffffff", "#c9ced6"
 ROADS = [
     ("service", ["service", "track"], WHITE, WEDGE, 14.5, [14.5, 0.8, 16, 3, 18, 9, 20, 22]),
@@ -89,7 +89,7 @@ add("shield", "symbol", "transportation_name", ["all", ["has", "ref"], ["<=", ["
      "symbol-placement": ["step", ["zoom"], "point", 11, "line"], "symbol-spacing": 400, "text-field": ["get", "ref"],
      "text-font": REG, "text-rotation-alignment": "viewport", "text-size": 10}, minzoom=9)
 
-# Kelompok tempat; gambar bulatnya (poi_*) dibuat oleh aplikasi.
+# Place groups; the round images (poi_*) are created by the app.
 GROUPS = [
     ("food", "#d9650b", ["restaurant", "fast_food", "cafe", "bar", "beer", "bakery", "ice_cream"]),
     ("shop", "#2f6fdb", ["shop", "grocery", "clothing_store", "alcohol_shop", "gift", "hairdresser", "laundry", "butcher", "car", "fuel"]),
