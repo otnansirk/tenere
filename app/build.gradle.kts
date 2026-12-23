@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Dari tag Git saat rilis (v1.2.3 -> 1.2.3). Build lokal memakai nilai bawaan ini.
+val appVersion = System.getenv("TENERE_VERSION") ?: "1.0.0"
+val releaseKeystore: String? = System.getenv("TENERE_KEYSTORE")
+
 android {
     namespace = "id.digitalsekuriti.tenere"
     compileSdk = 35
@@ -12,8 +16,18 @@ android {
         applicationId = "id.digitalsekuriti.tenere"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0"
+        // 1.2.3 -> 10203, jadi selalu naik bersama versinya.
+        versionCode = appVersion.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
+        versionName = appVersion
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("TENERE_KEYSTORE_PASSWORD")
+            keyAlias = "tenere"
+            keyPassword = storePassword
+        }
     }
 
     buildTypes {
@@ -27,9 +41,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Untuk pemakaian pribadi: kunci yang sama dengan versi debug, jadi data aplikasi tidak hilang.
-            // Play Store membutuhkan kunci tersendiri.
-            signingConfig = signingConfigs.getByName("debug")
+            // GitHub Actions memakai kunci rilis; build lokal tanpa kunci itu memakai kunci debug.
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 
