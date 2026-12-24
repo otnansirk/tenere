@@ -1,6 +1,7 @@
 package id.digitalsekuriti.tenere
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -8,6 +9,10 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.util.Size
+import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,7 +180,21 @@ private fun Scanner(
         onDispose { controller.unbind() }
     }
 
-    val lock by rememberUpdatedState(remember(textMode) { ScanLock() })
+    var lock by remember { mutableStateOf(ScanLock()) }
+    var textAim by remember { mutableStateOf<TextAim?>(null) }
+    var codeAim by remember { mutableStateOf<CodeAim?>(null) }
+    var tap by remember { mutableStateOf<Tap?>(null) }
+    val findingCallback by rememberUpdatedState(onFinding)
+    fun restart() {
+        lock = ScanLock()
+        textAim = null
+        codeAim = null
+        tracks = emptyList()
+        textTracks = emptyList()
+        chips = emptyList()
+        numbers = emptyMap()
+    }
+
     DisposableEffect(Unit) {
         val scanner = BarcodeScanning.getClient()
         val executor = ContextCompat.getMainExecutor(context)
@@ -189,8 +208,25 @@ private fun Scanner(
             }
             tracks = tracks.merge(seen, now)
             val visible = tracks.inOrder()
+            codeAim?.takeIf { !isPaused }?.let { aim ->
+                val picked = aim.pick(visible)
+                if (picked != null) {
+                    codeAim = null
+                    // The user chose this one, so the others do not open by themselves afterwards.
+                    lock.silence(visible.mapTo(mutableSetOf()) { it.code.id }, now)
+                    listed = setOf(picked.key)
+                    numbers = emptyMap()
+                    sound.beep()
+                    scanCallback(listOf(ScanItem(picked.code.value, picked.code.format, System.currentTimeMillis())))
+                    return@MlKitAnalyzer
+                }
+                if (aim.expired(now)) {
+                    codeAim = null
+                    Toast.makeText(context, "No code here, try moving closer", Toast.LENGTH_SHORT).show()
+                }
+            }
             val ready = lock.update(
-                visible.mapTo(mutableSetOf()) { it.code.id }, now, enabled = !isPaused,
+                visible.mapTo(mutableSetOf()) { it.code.id }, now, enabled = !isPaused && codeAim == null,
                 confirmed = visible.filter { it.lastSeen > it.firstSeen }.mapTo(mutableSetOf()) { it.code.id },
             )
             val found = visible.filter { it.code.id in ready }
@@ -211,12 +247,25 @@ private fun Scanner(
         val texts = TextReader(
             executor,
             log = dev,
-            area = { if (isPaused || viewSize == IntSize.Zero) null else area() },
-        ) { seen ->
+            area = { if (isPaused || viewSize == IntSize.Zero) null else textAim?.frame ?: area() },
+        ) { reading ->
             if (!textMode || isPaused) return@TextReader
+            val aim = textAim
+            // A reading that started before the tap covers another part of the image.
+            if (aim != null && reading.frame != aim.frame) return@TextReader
             val now = clock.tick(SystemClock.elapsedRealtime())
             val middle = area().let { (it[0] + it[2]) / 2f }
-            textTracks = textTracks.follow(seen, now)
+            textTracks = textTracks.follow(reading.found, now)
+            if (aim != null) {
+                val result = aim.update(reading.lines, textTracks, SystemClock.elapsedRealtime())
+                tracks = listOfNotNull(aim.box)
+                if (result == AimResult.Waiting) return@TextReader
+                if (dev) Log.i("TenereText", "tap: " + if (result is AimResult.Found) result.finding.kind.name else "nothing")
+                restart()
+                if (result is AimResult.Found) findingCallback(result.finding)
+                else Toast.makeText(context, "No text here, try moving closer", Toast.LENGTH_SHORT).show()
+                return@TextReader
+            }
             val near = textTracks.filter { it.box.visible }
                 .sortedBy { ((it.box.code.corners[0] + it.box.code.corners[2]) / 2f - middle).getDistance() }
             val labels = chips.associate { it.finding.id to it.finding.subtitle }
@@ -241,11 +290,26 @@ private fun Scanner(
 
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewSize = it }) {
         AndroidView(
-            factory = { PreviewView(it).apply { this.controller = controller } },
+            factory = {
+                PreviewView(it).apply {
+                    this.controller = controller
+                    onTaps(
+                        onDown = { point -> tap = Tap(point, (tap?.count ?: 0) + 1) },
+                        onSingle = { point ->
+                            if (textMode) restart()
+                            val now = SystemClock.elapsedRealtime()
+                            if (textMode) textAim = TextAim(point, tapCorners(point, width.toFloat(), height.toFloat()), now)
+                            else codeAim = CodeAim(point, now)
+                        },
+                        onDouble = { restart() },
+                    )
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (textMode) DetectionOverlay(tracks, emptyMap(), ::textCorners, TextMotion)
         else DetectionOverlay(if (paused) tracks.filter { it.key in listed } else tracks, numbers)
+        TapRing(tap)
         Surface(
             Modifier.align(Alignment.TopCenter).padding(top = 16.dp).width(220.dp),
             shape = CircleShape,
@@ -254,10 +318,7 @@ private fun Scanner(
         ) { Segments(listOf("Code", "Text"), if (textMode) 1 else 0) {
             if (textMode != (it == 1)) {
                 textMode = it == 1
-                tracks = emptyList()
-                textTracks = emptyList()
-                chips = emptyList()
-                numbers = emptyMap()
+                restart()
             }
         } }
         AnimatedVisibility(
@@ -311,6 +372,39 @@ private fun Scanner(
                 tint = Color.White,
             )
         }
+    }
+}
+
+/**
+ * One tap picks what to scan, two taps start over. The preview still gets every touch, so its own
+ * tap-to-focus and pinch-to-zoom keep working.
+ */
+@SuppressLint("ClickableViewAccessibility") // the listener only watches; the view still handles its own clicks
+private fun PreviewView.onTaps(onDown: (Offset) -> Unit, onSingle: (Offset) -> Unit, onDouble: () -> Unit) {
+    val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            onDown(Offset(e.x, e.y))
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            return true
+        }
+
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            onSingle(Offset(e.x, e.y))
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            onDown(Offset(e.x, e.y))
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            onDouble()
+            return true
+        }
+    })
+    setOnTouchListener { _, event ->
+        detector.onTouchEvent(event)
+        false
     }
 }
 

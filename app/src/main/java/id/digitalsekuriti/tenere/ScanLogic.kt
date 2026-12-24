@@ -36,6 +36,9 @@ class ScanLock(
     private val firstSeen = mutableMapOf<String, Long>()
     private val reported = mutableMapOf<String, Long>() // id -> last seen
 
+    /** Marks codes as already reported, so they stay quiet until they leave the view. */
+    fun silence(ids: Set<String>, now: Long) = ids.forEach { reported[it] = now }
+
     /**
      * Call on every frame. Returns all codes that are ready, or empty if it is not time yet.
      * [confirmed] codes (read more than once) are included even before [holdMs] has passed.

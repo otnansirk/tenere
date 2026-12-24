@@ -39,6 +39,9 @@ class ScanAnalyzer(
     }
 }
 
+/** What one reading of [frame] found, along with all [lines] in it. */
+data class Reading(val frame: List<Offset>, val lines: List<TextLine>, val found: List<Pair<SeenCode, Finding>>)
+
 /**
  * Reads text only inside the frame: that part is cropped and straightened first, which is
  * much lighter than reading the whole camera image. Reading runs off the main thread.
@@ -47,7 +50,7 @@ class TextReader(
     private val main: Executor,
     private val log: Boolean,
     private val area: () -> List<Offset>?,
-    private val onRead: (List<Pair<SeenCode, Finding>>) -> Unit,
+    private val onRead: (Reading) -> Unit,
 ) {
     var sensorToView: Matrix? = null
     private val worker = Executors.newSingleThreadExecutor()
@@ -76,7 +79,7 @@ class TextReader(
         worker.shutdown()
     }
 
-    private fun read(image: ImageProxy, sensorToView: Matrix, frame: List<Offset>): List<Pair<SeenCode, Finding>>? {
+    private fun read(image: ImageProxy, sensorToView: Matrix, frame: List<Offset>): Reading? {
         val start = SystemClock.elapsedRealtime()
         val bufferToView = Matrix()
         if (!image.imageInfo.sensorToBufferTransformMatrix.invert(bufferToView)) return null
@@ -107,20 +110,20 @@ class TextReader(
         if (log) {
             val now = SystemClock.elapsedRealtime()
             Log.i(TAG, "crop=${width}x$height prepare=${prepared - start}ms ocr=${now - prepared}ms " +
-                "lines=${text.textBlocks.sumOf { it.lines.size }} found=${found.size}")
+                "lines=${found.lines.size} found=${found.found.size}")
         }
         return found
     }
 
     /** Findings that were read completely and are centered inside [frame], with their screen position. */
-    private fun locate(text: Text, frame: List<Offset>, toView: (Float, Float) -> Offset): List<Pair<SeenCode, Finding>> {
+    private fun locate(text: Text, frame: List<Offset>, toView: (Float, Float) -> Offset): Reading {
         fun corners(points: Array<android.graphics.Point>?) =
             points?.takeIf { it.size == 4 }?.map { toView(it.x.toFloat(), it.y.toFloat()) }
 
         val source = text.textBlocks.flatMap { it.lines }.mapNotNull { line -> corners(line.cornerPoints)?.let { line to it } }
         val lines = source.map { (line, corners) -> TextLine(line.text, corners) }
         val margin = (frame[2].y - frame[0].y) * 0.13f
-        return findAll(lines).mapNotNull { (index, range, finding) ->
+        val found = findAll(lines).mapNotNull { (index, range, finding) ->
             // Take only the words that hold the finding, not the whole line.
             var from = 0
             val words = source[index].first.elements.filter { word ->
@@ -137,6 +140,7 @@ class TextReader(
             val whole = box.all { it.x > frame[0].x - margin && it.x < frame[2].x + margin }
             if (inside && whole) SeenCode(finding.value.lowercase(), finding.kind.name, box) to finding else null
         }
+        return Reading(frame, lines, found)
     }
 
     private companion object {

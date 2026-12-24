@@ -21,7 +21,8 @@ enum class Social(val label: String, private val base: String, vararg val hints:
     }
 }
 
-enum class FindingKind { ACCOUNT, PHONE, BANK, EMAIL, WEBSITE }
+/** [TEXT] is any other text, only used when the user taps it. */
+enum class FindingKind { ACCOUNT, PHONE, BANK, EMAIL, WEBSITE, TEXT }
 
 /**
  * Text the user can act on. [socials] are ordered by the closest hint. [bank] is the bank of an account
@@ -58,6 +59,7 @@ data class Finding(
             FindingKind.BANK -> owner ?: "Bank account"
             FindingKind.EMAIL -> "Email"
             FindingKind.WEBSITE -> "Website"
+            FindingKind.TEXT -> "Text"
         }
 }
 

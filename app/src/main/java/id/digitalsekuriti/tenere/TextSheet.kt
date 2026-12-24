@@ -34,6 +34,7 @@ private val FindingKind.icon: Int
         FindingKind.BANK -> R.drawable.ic_bank
         FindingKind.EMAIL -> R.drawable.ic_mail
         FindingKind.WEBSITE -> R.drawable.ic_open
+        FindingKind.TEXT -> R.drawable.ic_raw
     }
 
 private val Social.logo: Int
@@ -94,6 +95,7 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                     FindingKind.BANK -> "Bank account"
                     FindingKind.EMAIL -> "Email"
                     FindingKind.WEBSITE -> "Website"
+                    FindingKind.TEXT -> "Text"
                 },
                 if (finding.kind == FindingKind.BANK) "Check every digit and the recipient's name before you transfer"
                 else "Check the text before you open it",
@@ -102,7 +104,7 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
             OutlinedTextField(
                 value, { value = it },
                 Modifier.fillMaxWidth(),
-                singleLine = true,
+                singleLine = finding.kind != FindingKind.TEXT,
                 shape = RoundedCornerShape(14.dp),
                 prefix = if (finding.kind == FindingKind.ACCOUNT && ' ' !in value) ({ Text("@") }) else null,
                 keyboardOptions = KeyboardOptions(
@@ -114,6 +116,7 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                         FindingKind.BANK -> KeyboardType.Number
                         FindingKind.EMAIL -> KeyboardType.Email
                         FindingKind.WEBSITE -> KeyboardType.Uri
+                        FindingKind.TEXT -> KeyboardType.Text
                     },
                 ),
             )
@@ -148,6 +151,12 @@ fun FindingSheet(finding: Finding, onDismiss: () -> Unit) {
                     ActionBar {
                         ActionIcon(R.drawable.ic_copy, "Copy", primary = true) { if (digits.isNotEmpty()) copy(context, digits) }
                     }
+                }
+                FindingKind.TEXT -> ActionBar {
+                    ActionIcon(R.drawable.ic_search, "Search") {
+                        if (ready) open(context, "https://www.google.com/search?q=" + Uri.encode(value.trim()))
+                    }
+                    ActionIcon(R.drawable.ic_copy, "Copy", primary = true) { copy(context, value.trim()) }
                 }
                 FindingKind.EMAIL -> ActionBar {
                     ActionIcon(R.drawable.ic_mail, "Write", primary = true) {
