@@ -369,7 +369,8 @@ private fun List<Offset>.steadyTo(new: List<Offset>): List<Offset> {
 const val CHIP_HOLD_MS = 4000L
 const val MAX_CHIPS = 3
 
-data class Chip(val finding: Finding, val lastSeen: Long)
+/** [labels] live here as well as in the track, so they survive when the text is lost and found again. */
+data class Chip(val finding: Finding, val lastSeen: Long, val labels: LabelCounts = LabelCounts())
 
 /**
  * The choices on screen. Their order is fixed and missing ones are held briefly, so that
@@ -382,9 +383,11 @@ fun List<Chip>.updated(seen: List<Finding>, now: Long, tracks: List<TextTrack> =
         .filter { it.first !in byId }.toMap()
     val kept = map { chip -> replaced[chip.finding.id]?.let { Chip(it, now) } ?: chip }.distinctBy { it.finding.id }.filter { it.finding.id in byId || now - it.lastSeen <= CHIP_HOLD_MS }.map { chip ->
         // The same text can appear twice with different labels around it; stay with the one already shown.
-        val same = seen.filter { it.id == chip.finding.id }.map { it.orDetailsOf(chip.finding) }
+        val same = seen.filter { it.id == chip.finding.id }
         if (same.isEmpty()) return@map chip
-        Chip(same.firstOrNull { it == chip.finding } ?: same.first(), now)
+        val fresh = same.firstOrNull { it.orDetailsOf(chip.finding) == chip.finding } ?: same.first()
+        val labels = chip.labels.plus(fresh)
+        Chip(labels.settle(chip.finding, fresh), now, labels)
     }.toMutableList()
     val known = kept.mapTo(mutableSetOf()) { it.finding.id }
     byId.values.filter { it.id !in known }.forEach { fresh ->

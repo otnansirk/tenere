@@ -109,4 +109,16 @@ class BankFinderTest {
         assertEquals(first.single().finding, swapped.single().finding)
         assertEquals(first.single().finding, swapped.updated(listOf(f("Made"), f("Budi")), 200).single().finding)
     }
+
+    @Test fun aNameSurvivesWhenTheTextIsLostAndFoundAgain() {
+        fun f(owner: String) = listOf(Finding(FindingKind.BANK, "1234567890", bank = "BCA", owner = owner))
+        var chips = emptyList<Chip>()
+        repeat(20) { chips = chips.updated(f("Made Kopi"), it * 100L) }
+        // A new track starts counting from zero and may settle on a misread name first.
+        repeat(10) { chips = chips.updated(f("Made Kopl"), 3000L + it * 100L) }
+        assertEquals("Made Kopi", chips.single().finding.owner)
+        repeat(20) { chips = chips.updated(f("Budi"), 5000L + it * 100L) }
+        repeat(20) { chips = chips.updated(f("Budi"), 7000L + it * 100L) }
+        assertEquals("Budi", chips.single().finding.owner)
+    }
 }
