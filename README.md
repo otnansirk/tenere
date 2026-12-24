@@ -2,7 +2,7 @@
 
 # Tenere
 
-Mock GPS location, code scanner and document scanner in one Android app. Free, no account, no root.
+Text, code and document scanner plus mock GPS location in one Android app. Free, no account, no root.
 
 **[Download the latest APK](https://github.com/otnansirk/tenere/releases/latest/download/Tenere.apk)** · [Website](https://tenere.kirimna.com) · [All versions](https://github.com/otnansirk/tenere/releases)
 
@@ -10,27 +10,28 @@ Needs Android 8.0 or newer on a 64-bit ARM phone.
 
 ## Features
 
+**Scan**
+- **Text:** point at a social media account, phone number, bank account, email or website, then tap it to open, call, save or copy
+- **Code:** QR codes and common barcodes, several at once, each with its own number
+- Tap one item to scan just that; double-tap to focus and scan again
+- Wi-Fi, contact and QRIS codes shown as readable details
+- Works offline, with a history of scanned codes
+
+**Documents**
+- Scan paper into clean pages and share them as PDF or JPG (needs Google Play services)
+
 **Fake GPS**
 - Pick a point on the map, or search for a place or coordinates
 - Follow a route along real roads at the speed you choose
 - Save favorite places
 - Keeps running in the background, with a Stop button in the notification
 
-**Scan Code**
-- QR codes and common barcodes, even offline
-- Several codes at once, each with its own number
-- Wi-Fi, contact and QRIS codes shown as readable details
-- Scan history
-
-**Documents**
-- Scan paper into clean pages and share them as PDF or JPG (needs Google Play services)
-
 ## Install
 
 1. Download the APK on your phone and open it. Allow installs from your browser if Android asks.
 2. For Fake GPS, turn on Developer options: in Settings, open **About phone** and tap **Build number** seven times.
 3. In **Developer options**, tap **Select mock location app** and choose **Tenere**.
-4. Open Tenere, pick a place and press **Start**. Press **Stop** to return to your real location.
+4. In Tenere, open the **Fake GPS** tab, pick a place and press **Start**. Press **Stop** to return to your real location.
 
 To update, install the new APK over the old one. Your data stays.
 
@@ -38,6 +39,8 @@ To update, install the new APK over the old one. Your data stays.
 
 - Tenere uses Android's official mock location feature and does not hide it. Other apps can tell that the location is mocked, and some may refuse to work.
 - Maps, ride-hailing and find-my-phone services also receive the mock location until you press Stop.
+- Text scanning reads Latin letters and looks for clues such as "IG", "WA" or a bank name near the text. It can misread a character, so check an account number and the recipient's name before you transfer money.
+- Text and codes are read on your phone. Nothing is opened or searched until you tap it.
 - Scan history, documents and favorites are stored on your phone. Maps, place search and routes use online services. Google's scanning components may send usage diagnostics to Google.
 
 ## Build from source

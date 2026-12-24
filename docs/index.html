@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tenere: mock GPS and scanner for Android</title>
-<meta name="description" content="Set a mock GPS location, simulate a route, and scan codes and documents. Free Android app, no account.">
+<title>Tenere: scanner and mock GPS for Android</title>
+<meta name="description" content="Scan text, codes and documents, and set a mock GPS location or route. Free Android app, no account.">
 <meta property="og:title" content="Tenere for Android">
-<meta property="og:description" content="Set a mock GPS location, simulate a route, and scan codes and documents.">
+<meta property="og:description" content="Scan text, codes and documents, and set a mock GPS location or route.">
 <meta property="og:url" content="https://tenere.kirimna.com/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
@@ -100,7 +100,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px}
     <div class="brand"><img src="icon.svg" alt="">Tenere<a href="https://github.com/otnansirk/tenere">Source code</a></div>
     <div class="pitch">
       <h1>Put your phone anywhere on the map</h1>
-      <p>Tenere sets a mock GPS location on Android, so you can test how apps behave in another place. It also scans codes and documents.</p>
+      <p>Tenere sets a mock GPS location on Android, so you can test how apps behave in another place. It also scans codes, documents, and text such as account names and phone numbers.</p>
       <a class="get" href="https://github.com/otnansirk/tenere/releases/latest/download/Tenere.apk">Download for Android</a>
       <p class="meta"><span id="version">Free, no account.</span> Needs Android 8.0 or newer and a 64-bit ARM phone.</p>
     </div>
@@ -127,7 +127,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px}
         <text x="46" y="491" font-size="11" fill="#98989f">Active at -6.175392, 106.827153</text>
         <rect x="24" y="507" width="252" height="40" rx="20" fill="#ff453a"/><text x="150" y="532" font-size="14" font-weight="600" fill="#fff" text-anchor="middle">Stop</text>
         <rect x="9" y="558" width="282" height="52" fill="#141416"/>
-        <g font-size="11" text-anchor="middle" fill="#98989f"><text x="60" y="582" fill="#0a84ff" font-weight="600">Fake GPS</text><text x="150" y="582">Documents</text><text x="240" y="582">Scan Code</text></g>
+        <g font-size="11" text-anchor="middle" fill="#98989f"><text x="60" y="582">Scan</text><text x="150" y="582">Documents</text><text x="240" y="582" fill="#0a84ff" font-weight="600">Fake GPS</text></g>
       </g>
     </svg>
   </div>
@@ -138,18 +138,19 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px}
     <h2>One app, three tools</h2>
     <div class="does">
       <div>
-        <h3 class="big">Fake GPS</h3>
-        <p>Pick a point on the map or search for a place, then press Start. Other apps on the phone receive that position.</p>
+        <h3 class="big">Scan</h3>
+        <p>Point the camera at a sign, a package or a business card. Tenere finds the parts you can use, and you tap one to open, call, save or copy it.</p>
         <ul>
-          <li>Follow a route along real roads at the speed you choose</li>
-          <li>Save the places you use often</li>
-          <li>Keeps running while you use other apps</li>
-          <li>Works without root</li>
+          <li>Social media accounts, phone numbers, emails and websites</li>
+          <li>Bank account numbers, with the bank and account holder when they are printed nearby</li>
+          <li>QR codes and barcodes, several at once, including Wi-Fi, contact and QRIS codes</li>
+          <li>Tap one item to scan just that, or double-tap to scan again</li>
+          <li>Reads everything on your phone, even offline</li>
         </ul>
       </div>
       <div>
-        <h3>Scan Code</h3>
-        <p>Reads QR codes and common barcodes, even offline. Wi-Fi, contact and QRIS codes open as tidy details you can act on.</p>
+        <h3>Fake GPS</h3>
+        <p>Pick a point on the map or search for a place, then press Start. Other apps on the phone receive that position. You can also follow a route along real roads and save the places you use often. No root needed.</p>
       </div>
       <div>
         <h3>Documents</h3>
@@ -166,7 +167,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px}
         <li><h3>Open the file</h3><p>Android asks you to allow installs from your browser, because Tenere is not on the Play Store. Allow it, then tap <b>Install</b>.</p></li>
         <li><h3>Turn on Developer options</h3><p>Only needed for Fake GPS. In Settings, open <b>About phone</b> and tap <b>Build number</b> seven times. On some phones it is under Software or Version information.</p></li>
         <li><h3>Choose Tenere as the mock location app</h3><p>In <b>Developer options</b>, tap <b>Select mock location app</b> and pick <b>Tenere</b>.</p></li>
-        <li><h3>Pick a place and press Start</h3><p>The dot turns green when Android confirms the new location. Press <b>Stop</b> to go back to your real one.</p></li>
+        <li><h3>Pick a place and press Start</h3><p>Open the <b>Fake GPS</b> tab in Tenere. The dot turns green when Android confirms the new location. Press <b>Stop</b> to go back to your real one.</p></li>
       </ol>
     </div>
     <div class="qr"><svg role="img" aria-label="QR code for this page" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" class="segno"><path fill="#fff" d="M0 0h33v33h-33z"/><path class="qrline" stroke="#10213f" d="M2 2.5h7m2 0h5m3 0h4m1 0h7m-29 1h1m5 0h1m2 0h1m1 0h2m3 0h2m1 0h1m2 0h1m5 0h1m-29 1h1m1 0h3m1 0h1m1 0h1m2 0h1m2 0h2m1 0h1m1 0h2m1 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m4 0h2m5 0h2m2 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m1 0h2m1 0h3m1 0h1m2 0h1m3 0h1m1 0h3m1 0h1m-29 1h1m5 0h1m1 0h5m2 0h2m1 0h2m2 0h1m5 0h1m-29 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-15 1h1m1 0h2m2 0h1m-20 1h1m2 0h1m1 0h1m1 0h5m3 0h1m1 0h4m1 0h2m1 0h1m-27 1h1m1 0h1m1 0h2m3 0h3m1 0h4m1 0h1m1 0h1m1 0h1m1 0h5m-29 1h1m2 0h1m1 0h3m3 0h2m2 0h4m1 0h2m4 0h1m1 0h1m-28 1h3m1 0h1m1 0h2m2 0h1m3 0h1m1 0h2m1 0h2m1 0h1m1 0h1m1 0h2m-28 1h1m1 0h2m1 0h3m4 0h5m2 0h1m2 0h1m1 0h1m2 0h1m-29 1h2m2 0h1m3 0h3m1 0h1m2 0h3m4 0h1m1 0h1m1 0h3m-28 1h4m1 0h2m1 0h1m2 0h1m2 0h2m1 0h1m5 0h1m3 0h1m-29 1h2m3 0h1m2 0h2m1 0h1m2 0h1m5 0h2m1 0h1m1 0h1m2 0h1m-28 1h6m1 0h3m2 0h1m2 0h1m2 0h3m6 0h1m-29 1h2m1 0h1m5 0h2m2 0h1m4 0h1m3 0h4m2 0h1m-27 1h8m1 0h1m3 0h1m4 0h1m2 0h3m2 0h1m-27 1h2m4 0h1m2 0h3m1 0h3m1 0h2m3 0h2m-26 1h3m2 0h3m3 0h1m2 0h1m2 0h1m2 0h6m2 0h1m-21 1h1m5 0h3m1 0h1m1 0h1m3 0h1m1 0h1m1 0h1m-29 1h7m2 0h3m1 0h5m1 0h2m1 0h1m1 0h1m3 0h1m-29 1h1m5 0h1m2 0h2m3 0h1m2 0h4m3 0h2m-26 1h1m1 0h3m1 0h1m1 0h4m2 0h2m2 0h7m3 0h1m-29 1h1m1 0h3m1 0h1m2 0h2m5 0h1m6 0h1m3 0h1m-28 1h1m1 0h3m1 0h1m2 0h2m2 0h2m1 0h6m3 0h1m1 0h2m-29 1h1m5 0h1m1 0h2m2 0h2m3 0h2m1 0h4m1 0h1m1 0h2m-29 1h7m2 0h2m1 0h2m1 0h1m1 0h2m1 0h3m1 0h2m1 0h1"/></svg>Reading this on a computer? Scan to open it on your phone.</div>
@@ -177,7 +178,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px}
     <div class="know">
       <div><h3>Apps can tell it is a mock location</h3><p>Tenere uses Android's official mock location feature and does not hide it. Some apps, such as banking or attendance apps, may refuse to work while it is on.</p></div>
       <div><h3>Turn it off when you are done</h3><p>Maps, ride-hailing and find-my-phone services also receive the mock location until you press Stop.</p></div>
-      <div><h3>What leaves your phone</h3><p>Scan history, saved documents and favorites are stored on your phone. Maps, place search and routes contact online services to load the area you view. Google's scanning components may send usage diagnostics to Google.</p></div>
+      <div><h3>Check what the camera read</h3><p>It can misread a letter or digit. You can correct the text before opening it. For bank accounts, always compare the number and the recipient's name before you transfer.</p></div>
+      <div><h3>What leaves your phone</h3><p>Text and codes are read on your phone, and nothing is opened or searched until you tap it. Scan history, saved documents and favorites are stored on your phone. Maps, place search and routes contact online services to load the area you view. Google's scanning components may send usage diagnostics to Google.</p></div>
       <div><h3>Updating</h3><p>Download the newest version here and install it over the old one. Your data stays. Uninstalling Tenere deletes its data.</p></div>
     </div>
   </section>
