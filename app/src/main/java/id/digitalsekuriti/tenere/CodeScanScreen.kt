@@ -62,7 +62,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun CodeScanScreen() {
+fun CodeScanScreen(textMode: Boolean, onTextMode: (Boolean) -> Unit) {
     val context = LocalContext.current
     val store = remember { HistoryStore(context) }
     var history by remember { mutableStateOf(store.load()) }
@@ -81,6 +81,8 @@ fun CodeScanScreen() {
     } else {
         CameraPermission {
             Scanner(
+                textMode = textMode,
+                onTextMode = onTextMode,
                 paused = results.isNotEmpty() || finding != null,
                 onFinding = { finding = it },
                 onHistory = { showHistory = true },
@@ -139,6 +141,8 @@ private fun CameraPermission(content: @Composable () -> Unit) {
 
 @Composable
 private fun Scanner(
+    textMode: Boolean,
+    onTextMode: (Boolean) -> Unit,
     paused: Boolean,
     onFinding: (Finding) -> Unit,
     onHistory: () -> Unit,
@@ -147,6 +151,7 @@ private fun Scanner(
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val isPaused by rememberUpdatedState(paused)
+    val isText by rememberUpdatedState(textMode) // for the camera callbacks, which outlive one composition
     val scanCallback by rememberUpdatedState(onScan)
     var torch by remember { mutableStateOf(false) }
     val controller = remember { LifecycleCameraController(context) }
@@ -157,7 +162,6 @@ private fun Scanner(
     var numbers by remember { mutableStateOf(emptyMap<String, Int>()) }
     var listed by remember { mutableStateOf(emptySet<String>()) } // boxes that are in the result list
 
-    var textMode by rememberSaveable { mutableStateOf(true) }
     var chips by remember { mutableStateOf(emptyList<Chip>()) }
     var textTracks by remember { mutableStateOf(emptyList<TextTrack>()) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -199,7 +203,7 @@ private fun Scanner(
         val scanner = BarcodeScanning.getClient()
         val executor = ContextCompat.getMainExecutor(context)
         val codes = MlKitAnalyzer(listOf(scanner), ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED, executor) { analysis ->
-            if (textMode) return@MlKitAnalyzer
+            if (isText) return@MlKitAnalyzer
             val now = SystemClock.elapsedRealtime()
             val seen = analysis.getValue(scanner).orEmpty().mapNotNull { code ->
                 val value = code.rawValue?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -249,7 +253,7 @@ private fun Scanner(
             log = dev,
             area = { if (isPaused || viewSize == IntSize.Zero) null else textAim?.frame ?: area() },
         ) { reading ->
-            if (!textMode || isPaused) return@TextReader
+            if (!isText || isPaused) return@TextReader
             val aim = textAim
             // A reading that started before the tap covers another part of the image.
             if (aim != null && reading.frame != aim.frame) return@TextReader
@@ -280,7 +284,7 @@ private fun Scanner(
                 if (after != before) Log.i("TenereText", "boxes=${after.size} +${(after - before).size} -${(before - after).size} chips=${chips.size}")
             }
         }
-        controller.setImageAnalysisAnalyzer(executor, ScanAnalyzer(codes, texts) { textMode })
+        controller.setImageAnalysisAnalyzer(executor, ScanAnalyzer(codes, texts) { isText })
         onDispose {
             controller.clearImageAnalysisAnalyzer()
             scanner.close()
@@ -296,9 +300,9 @@ private fun Scanner(
                     onTaps(
                         onDown = { point -> tap = Tap(point, (tap?.count ?: 0) + 1) },
                         onSingle = { point ->
-                            if (textMode) restart()
+                            if (isText) restart()
                             val now = SystemClock.elapsedRealtime()
-                            if (textMode) textAim = TextAim(point, tapCorners(point, width.toFloat(), height.toFloat()), now)
+                            if (isText) textAim = TextAim(point, tapCorners(point, width.toFloat(), height.toFloat()), now)
                             else codeAim = CodeAim(point, now)
                         },
                         onDouble = { restart() },
@@ -317,7 +321,7 @@ private fun Scanner(
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) { Segments(listOf("Text", "Code"), if (textMode) 0 else 1) {
             if (textMode != (it == 0)) {
-                textMode = it == 0
+                onTextMode(it == 0)
                 restart()
             }
         } }
