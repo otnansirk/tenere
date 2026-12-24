@@ -91,5 +91,29 @@ fun findAccounts(line: String, near: List<String> = emptyList()): List<Pair<IntR
     }
 }
 
+private val NameLine = Regex("""[A-Za-z][A-Za-z .,'-]{1,39}""")
+private val NotAName = Regex(
+    """$START(?:bank|cabang|kcp|transfer|terima|kasih|konfirmasi|kirim|bukti|harap|mohon|silakan|silahkan|hubungi|pembayaran|bayar|total|alamat|jl|jalan|email|atau|a/n)$END""", I,
+)
+
+/**
+ * [owner] with the rest of the name when it wraps onto the line right below. The line must look like part of
+ * the same text: close, about as tall, not wider, in the same letter case, and without other known words.
+ */
+fun wholeOwner(owner: String, lines: List<TextLine>): String {
+    val first = lines.firstOrNull { ownerIn(it.text) == owner && it.text.trimEnd(' ', '.', ',', '-').endsWith(owner) } ?: return owner
+    val left = first.corners[3].x
+    val right = first.corners[2].x
+    val rest = lines.filter { it !== first }.filter { line ->
+        val gap = line.corners[0].y - first.corners[3].y
+        gap > -first.height * 0.5f && gap < first.height * 0.9f && line.height in first.height * 0.65f..first.height * 1.5f &&
+            line.corners[0].x < right && line.corners[1].x > left && line.corners[1].x - line.corners[0].x <= (right - left) * 1.1f
+    }.minByOrNull { it.corners[0].y }?.text?.trim() ?: return owner
+    fun shouting(text: String) = text.none { it.isLowerCase() }
+    val belongs = NameLine.matches(rest) && shouting(rest) == shouting(owner) && bankIn(rest) == null && walletIn(rest) == null &&
+        !NotAName.containsMatchIn(rest) && !AccountWord.containsMatchIn(rest) && !PhoneWord.containsMatchIn(rest) && ownerIn(rest) == null
+    return if (belongs) "$owner ${rest.trim(' ', '.', ',', '-')}" else owner
+}
+
 /** The e-wallet named in [text], if any. Their numbers are ordinary phone numbers. */
 fun walletIn(text: String): String? = lastOf(text, Wallets)?.second

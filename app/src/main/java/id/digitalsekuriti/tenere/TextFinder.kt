@@ -201,6 +201,8 @@ fun findAll(lines: List<TextLine>): List<LineFinding> = lines.flatMapIndexed { i
         val better = when {
             finding.kind == FindingKind.ACCOUNT && finding.socials.isEmpty() ->
                 finding.copy(socials = near.map { hintsIn(it.text) }.firstOrNull { it.isNotEmpty() }.orEmpty())
+            finding.kind == FindingKind.BANK && finding.owner != null ->
+                finding.copy(owner = wholeOwner(finding.owner, listOf(line) + near))
             finding.kind == FindingKind.PHONE && !finding.whatsapp ->
                 finding.copy(
                     whatsapp = near.any { WhatsApp.containsMatchIn(it.text) },

@@ -121,4 +121,21 @@ class BankFinderTest {
         repeat(20) { chips = chips.updated(f("Budi"), 7000L + it * 100L) }
         assertEquals("Budi", chips.single().finding.owner)
     }
+
+    @Test fun aNameThatWrapsIsJoined() {
+        fun owner(vararg texts: String) = findAll(texts.mapIndexed { i, text ->
+            val y = i * 26f
+            val width = text.length * 10f
+            TextLine(text, listOf(Offset(0f, y), Offset(width, y), Offset(width, y + 20), Offset(0f, y + 20)))
+        }).map { it.finding }.single { it.kind == FindingKind.BANK }.owner
+
+        assertEquals("I Made Agus Kopi Senja", owner("BCA 1234567890", "a.n. I Made Agus", "Kopi Senja"))
+        assertEquals("PT MAJU JAYA SEJAHTERA", owner("BCA", "1234567890", "a/n PT MAJU JAYA", "SEJAHTERA"))
+        assertEquals("I Made Agus Putra", owner("BCA 1234567890 a.n. I Made Agus", "Putra"))
+        // Lines that are something else stay out of the name.
+        listOf("Terima kasih", "BRI", "WA 081234567890", "KOPI SENJA", "Cabang Denpasar", "Kopi enak dari kebun sendiri").forEach {
+            assertEquals(it, "I Made Agus", owner("BCA 1234567890", "a.n. I Made Agus", it))
+        }
+        assertEquals("I Made Agus", owner("BCA 1234567890", "a.n. I Made Agus (Bali)", "Senja"))
+    }
 }
