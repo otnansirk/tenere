@@ -26,6 +26,9 @@ Needs Android 8.0 or newer on a 64-bit ARM phone.
 - Save favorite places
 - Keeps running in the background, with a Stop button in the notification
 
+**Start screen**
+- Tenere opens on the screen you use most, and adjusts when your habits change
+
 ## Install
 
 1. Download the APK on your phone and open it. Allow installs from your browser if Android asks.
@@ -41,7 +44,7 @@ To update, install the new APK over the old one. Your data stays.
 - Maps, ride-hailing and find-my-phone services also receive the mock location until you press Stop.
 - Text scanning reads Latin letters and looks for clues such as "IG", "WA" or a bank name near the text. It can misread a character, so check an account number and the recipient's name before you transfer money.
 - Text and codes are read on your phone. Nothing is opened or searched until you tap it.
-- Scan history, documents and favorites are stored on your phone. Maps, place search and routes use online services. Google's scanning components may send usage diagnostics to Google.
+- Scan history, documents, favorites and the screens you use most are stored on your phone. Maps, place search and routes use online services. Google's scanning components may send usage diagnostics to Google.
 
 ## Build from source
 
