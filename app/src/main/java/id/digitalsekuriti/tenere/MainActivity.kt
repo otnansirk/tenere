@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: String, val icon: Int) {
     CODE("Scan", R.drawable.ic_code),
     DOC("Documents", R.drawable.ic_doc),
-    GPS("GPS", R.drawable.ic_gps),
+    GPS("Fake GPS", R.drawable.ic_gps),
 }
 
 @Composable

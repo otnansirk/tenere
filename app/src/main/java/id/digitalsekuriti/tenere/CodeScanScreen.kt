@@ -157,7 +157,7 @@ private fun Scanner(
     var numbers by remember { mutableStateOf(emptyMap<String, Int>()) }
     var listed by remember { mutableStateOf(emptySet<String>()) } // boxes that are in the result list
 
-    var textMode by rememberSaveable { mutableStateOf(false) }
+    var textMode by rememberSaveable { mutableStateOf(true) }
     var chips by remember { mutableStateOf(emptyList<Chip>()) }
     var textTracks by remember { mutableStateOf(emptyList<TextTrack>()) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -315,9 +315,9 @@ private fun Scanner(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
-        ) { Segments(listOf("Code", "Text"), if (textMode) 1 else 0) {
-            if (textMode != (it == 1)) {
-                textMode = it == 1
+        ) { Segments(listOf("Text", "Code"), if (textMode) 0 else 1) {
+            if (textMode != (it == 0)) {
+                textMode = it == 0
                 restart()
             }
         } }
